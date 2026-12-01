@@ -1,3 +1,4 @@
+
 import { Module } from '@nestjs/common';
 import { createObserveModule } from '@nestjs/observe';
 import { AppController } from './app.controller.js';
@@ -12,6 +13,7 @@ import { InventoryModule } from './inventory/inventory.module.js';
 import { ProductsModule } from './products/products.module.js';
 import { ProductOperationsModule } from './product-operations/product-operations.module.js';
 import { ProductionOrdersModule } from './production-orders/production-orders.module.js';
+import { ProductionOperationsModule } from './production-operations/production-operations.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -32,6 +34,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     ProductsModule,
     ProductOperationsModule,
     ProductionOrdersModule,
+    ProductionOperationsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

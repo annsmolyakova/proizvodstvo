@@ -300,9 +300,7 @@ export class ProductionOrdersService {
   async update(id: string, dto: UpdateProductionOrderDto) {
     const existing = await this.findOne(id);
 
-    if (
-      ['COMPLETED', 'CANCELLED'].includes(existing.status)
-    ) {
+    if (['COMPLETED', 'CANCELLED'].includes(existing.status)) {
       throw new ConflictException(
         'Нельзя редактировать завершённый или отменённый заказ',
       );
@@ -328,6 +326,16 @@ export class ProductionOrdersService {
       if (!department.isActive) {
         throw new ConflictException(
           'Нельзя назначить архивное подразделение',
+        );
+      }
+
+      const hasAssignedResources = existing.operations.some(
+        (operation) => operation.employeeId || operation.equipmentId,
+      );
+
+      if (hasAssignedResources) {
+        throw new ConflictException(
+          'Нельзя менять подразделение заказа после назначения сотрудников или оборудования',
         );
       }
 
@@ -382,6 +390,21 @@ export class ProductionOrdersService {
       );
     }
 
+    if (
+      dto.startDate !== undefined &&
+      dto.startDate &&
+      Number.isNaN(new Date(dto.startDate).getTime())
+    ) {
+      throw new BadRequestException('Некорректная дата начала заказа');
+    }
+
+    if (
+      dto.dueDate !== undefined &&
+      Number.isNaN(new Date(dto.dueDate).getTime())
+    ) {
+      throw new BadRequestException('Некорректная дата завершения заказа');
+    }
+
     try {
       return await this.prisma.$transaction(async (tx) => {
         const updatedOrder = await tx.productionOrder.update({
@@ -427,8 +450,6 @@ export class ProductionOrdersService {
   }
 
   async changeStatus(id: string, status: string) {
-    const order = await this.findOne(id);
-
     const allowedTransitions: Record<string, string[]> = {
       DRAFT: ['PLANNED', 'CANCELLED'],
       PLANNED: ['IN_PROGRESS', 'CANCELLED'],
@@ -441,56 +462,113 @@ export class ProductionOrdersService {
       throw new BadRequestException('Некорректный статус заказа');
     }
 
-    if (!allowedTransitions[order.status].includes(status)) {
-      throw new ConflictException(
-        `Нельзя изменить статус заказа с ${order.status} на ${status}`,
-      );
-    }
-
-    if (status === 'IN_PROGRESS') {
-      const firstOperation = order.operations[0];
-
-      if (!firstOperation) {
-        throw new ConflictException(
-          'У заказа отсутствуют производственные операции',
-        );
-      }
-
-      if (
-        order.operations.some(
-          (operation) => operation.status === 'CANCELLED',
-        )
-      ) {
-        throw new ConflictException(
-          'Нельзя начать заказ с отменёнными операциями',
-        );
-      }
-    }
-
-    if (status === 'COMPLETED') {
-      const allOperationsCompleted = order.operations.every(
-        (operation) => operation.status === 'COMPLETED',
-      );
-
-      if (!allOperationsCompleted) {
-        throw new ConflictException(
-          'Нельзя завершить заказ: не все производственные операции выполнены',
-        );
-      }
-    }
-
-    return this.prisma.productionOrder.update({
-      where: { id },
-      data: { status: status as Prisma.ProductionOrderUpdateInput['status'] },
-      include: {
-        product: true,
-        department: true,
-        operations: {
-          orderBy: {
-            sequenceNumber: 'asc',
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.productionOrder.findUnique({
+        where: { id },
+        include: {
+          operations: {
+            orderBy: {
+              sequenceNumber: 'asc',
+            },
           },
         },
-      },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Производственный заказ не найден');
+      }
+
+      if (!allowedTransitions[order.status].includes(status)) {
+        throw new ConflictException(
+          `Нельзя изменить статус заказа с ${order.status} на ${status}`,
+        );
+      }
+
+      if (status === 'IN_PROGRESS') {
+        const firstOperation = order.operations[0];
+
+        if (!firstOperation) {
+          throw new ConflictException(
+            'У заказа отсутствуют производственные операции',
+          );
+        }
+
+        if (
+          order.operations.some(
+            (operation) => operation.status === 'CANCELLED',
+          )
+        ) {
+          throw new ConflictException(
+            'Нельзя начать заказ с отменёнными операциями',
+          );
+        }
+
+        if (
+          firstOperation.status !== 'PLANNED' ||
+          !firstOperation.employeeId ||
+          !firstOperation.equipmentId
+        ) {
+          throw new ConflictException(
+            'Перед запуском заказа необходимо назначить сотрудника и оборудование на первую операцию',
+          );
+        }
+
+        const employee = await tx.employee.findUnique({
+          where: { id: firstOperation.employeeId },
+        });
+
+        if (
+          !employee ||
+          !employee.isActive ||
+          employee.departmentId !== order.departmentId
+        ) {
+          throw new ConflictException(
+            'Назначенный сотрудник неактивен или не относится к подразделению заказа',
+          );
+        }
+
+        const equipment = await tx.equipment.findUnique({
+          where: { id: firstOperation.equipmentId },
+        });
+
+        if (
+          !equipment ||
+          equipment.status !== 'AVAILABLE' ||
+          equipment.departmentId !== order.departmentId
+        ) {
+          throw new ConflictException(
+            'Назначенное оборудование недоступно или не относится к подразделению заказа',
+          );
+        }
+      }
+
+      if (status === 'COMPLETED') {
+        const allOperationsCompleted = order.operations.every(
+          (operation) => operation.status === 'COMPLETED',
+        );
+
+        if (!allOperationsCompleted) {
+          throw new ConflictException(
+            'Нельзя завершить заказ: не все производственные операции выполнены',
+          );
+        }
+      }
+
+      return tx.productionOrder.update({
+        where: { id },
+        data: {
+          status: status as Prisma.ProductionOrderUpdateInput['status'],
+        },
+        include: {
+          product: true,
+          department: true,
+          operations: {
+            orderBy: {
+              sequenceNumber: 'asc',
+            },
+          },
+        },
+      });
     });
   }
 
