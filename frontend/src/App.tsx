@@ -132,6 +132,241 @@ function getEquipmentStatusClass(status: EquipmentStatus) {
   }
 }
 
+
+type Warehouse = {
+  id: string;
+  name: string;
+  location: string | null;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: { balances: number; transactions: number };
+};
+
+type WarehousePayload = { name: string; location: string | null };
+
+// Backend NestJS: global prefix /api, controller /warehouses.
+// If VITE_API_URL is configured, it is used as the API base; otherwise localhost:3000/api.
+const warehouseApiBase = (() => {
+  const configured = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '');
+  if (!configured) return 'http://localhost:3000/api';
+  return configured.endsWith('/api') ? configured : `${configured}/api`;
+})();
+
+async function warehouseRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${warehouseApiBase}/warehouses${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(init?.headers ?? {}),
+    },
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = Array.isArray(data?.message)
+      ? data.message.join(', ')
+      : data?.message;
+    throw new Error(message || `Ошибка запроса (${response.status})`);
+  }
+  return data as T;
+}
+
+function WarehousesSection() {
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<Warehouse | null>(null);
+  const [name, setName] = useState('');
+  const [location, setLocation] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await warehouseRequest<Warehouse[]>(showArchived ? '?isActive=false' : '?isActive=true');
+      setWarehouses(result);
+    } catch (err) {
+      setError(getErrorMessage(err, 'Не удалось загрузить склады.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [showArchived]);
+
+  useEffect(() => { void load(); }, [load]);
+
+  const filtered = useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return warehouses.filter((item) =>
+      item.name.toLowerCase().includes(query) || (item.location ?? '').toLowerCase().includes(query),
+    );
+  }, [warehouses, search]);
+
+  const openCreate = () => {
+    setEditing(null);
+    setName('');
+    setLocation('');
+    setError('');
+    setNotice('');
+    setModalOpen(true);
+  };
+
+  const openEdit = (item: Warehouse) => {
+    if (!item.isActive) return;
+    setEditing(item);
+    setName(item.name);
+    setLocation(item.location ?? '');
+    setError('');
+    setNotice('');
+    setModalOpen(true);
+  };
+
+  const close = () => {
+    if (saving) return;
+    setModalOpen(false);
+    setEditing(null);
+    setName('');
+    setLocation('');
+    setError('');
+  };
+
+  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const cleanName = name.trim();
+    const cleanLocation = location.trim();
+    if (cleanName.length < 2 || cleanName.length > 150) {
+      setError('Название склада должно содержать от 2 до 150 символов.');
+      return;
+    }
+    if (cleanLocation.length > 300) {
+      setError('Местоположение не должно превышать 300 символов.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    setNotice('');
+    const payload: WarehousePayload = { name: cleanName, location: cleanLocation || null };
+    try {
+      if (editing) {
+        await warehouseRequest<Warehouse>(`/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        setNotice('Изменения склада сохранены.');
+      } else {
+        await warehouseRequest<Warehouse>('', { method: 'POST', body: JSON.stringify(payload) });
+        setNotice('Склад успешно создан.');
+      }
+      setModalOpen(false);
+      setEditing(null);
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err, 'Не удалось сохранить склад.'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const archive = async (item: Warehouse) => {
+    if (!window.confirm(`Переместить склад «${item.name}» в архив?`)) return;
+    setError('');
+    setNotice('');
+    try {
+      await warehouseRequest<void>(`/${item.id}`, { method: 'DELETE' });
+      setNotice(`Склад «${item.name}» перемещён в архив.`);
+      await load();
+    } catch (err) {
+      setError(getErrorMessage(err, 'Не удалось архивировать склад.'));
+    }
+  };
+
+  return (
+    <>
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">УЧЁТ СКЛАДСКОЙ ИНФРАСТРУКТУРЫ</div>
+          <h1>Склады</h1>
+          <p className="page-description">Создание и ведение списка складов предприятия.</p>
+        </div>
+        <div className="heading-actions">
+          <button className="secondary-button" type="button" onClick={() => void load()} disabled={loading}>↻ Обновить</button>
+          {!showArchived && <button className="primary-button" type="button" onClick={openCreate}>＋ Новый склад</button>}
+        </div>
+      </div>
+
+      {notice && <div className="notice-message">{notice}</div>}
+      {error && !modalOpen && <div className="alert-message">{error}</div>}
+
+      <section className="content-card">
+        <div className="card-heading">
+          <div>
+            <h2>Список складов</h2>
+            <p>Всего записей: {warehouses.length}</p>
+          </div>
+          <div className="table-toolbar">
+            <input className="search-input" type="search" placeholder="Поиск по названию или адресу..." value={search} onChange={(event) => setSearch(event.target.value)} />
+            <label className="inactive-filter">
+              <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+              Архив
+            </label>
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="state-message"><p>Загрузка складов...</p></div>
+        ) : error ? (
+          <div className="state-message"><h3>Не удалось получить данные</h3><p>{error}</p><button className="secondary-button" type="button" onClick={() => void load()}>Повторить</button></div>
+        ) : filtered.length === 0 ? (
+          <div className="state-message">
+            <div className="state-icon">▤</div>
+            <h3>{warehouses.length === 0 ? (showArchived ? 'В архиве пока нет складов' : 'Складов пока нет') : 'Ничего не найдено'}</h3>
+            <p>{search ? 'Измените поисковый запрос.' : showArchived ? 'Архивные склады появятся здесь.' : 'Добавьте первый склад предприятия.'}</p>
+          </div>
+        ) : (
+          <div className="table-wrapper">
+            <table>
+              <thead><tr><th>НАЗВАНИЕ</th><th>МЕСТОПОЛОЖЕНИЕ</th><th>ЯЧЕЕК / ОСТАТКОВ</th><th>ОПЕРАЦИЙ</th><th>СТАТУС</th><th>ДЕЙСТВИЯ</th></tr></thead>
+              <tbody>
+                {filtered.map((item) => (
+                  <tr key={item.id}>
+                    <td><div className="department-name"><span className="department-symbol">▤</span><strong>{item.name}</strong></div></td>
+                    <td>{item.location || '—'}</td>
+                    <td>{item._count?.balances ?? '—'}</td>
+                    <td>{item._count?.transactions ?? '—'}</td>
+                    <td><span className={`status-badge ${item.isActive ? 'active-badge' : 'inactive-badge'}`}><span />{item.isActive ? 'Активен' : 'В архиве'}</span></td>
+                    <td><div className="row-actions">
+                      {item.isActive ? <>
+                        <button className="table-action edit-action" type="button" onClick={() => openEdit(item)}>Изменить</button>
+                        <button className="table-action deactivate-action" type="button" onClick={() => void archive(item)}>В архив</button>
+                      </> : <span className="description-cell">Архив</span>}
+                    </div></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        <div className="table-footer"><span>Источник данных: <strong>PostgreSQL</strong></span><span>API: <strong>/api/warehouses</strong></span></div>
+      </section>
+
+      {modalOpen && (
+        <div className="modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
+          <section className="department-modal" role="dialog" aria-modal="true" aria-labelledby="warehouse-modal-title">
+            <div className="modal-heading"><div><div className="eyebrow">СКЛАДСКАЯ ИНФРАСТРУКТУРА</div><h2 id="warehouse-modal-title">{editing ? 'Редактирование склада' : 'Новый склад'}</h2><p>Укажите название и местоположение склада.</p></div><button className="modal-close" type="button" onClick={close} disabled={saving} aria-label="Закрыть">×</button></div>
+            <form onSubmit={(event) => void save(event)}>
+              <div className="form-field"><label htmlFor="warehouse-name">Название склада <span>*</span></label><input id="warehouse-name" required minLength={2} maxLength={150} value={name} onChange={(event) => setName(event.target.value)} placeholder="Например, Основной склад" /></div>
+              <div className="form-field"><label htmlFor="warehouse-location">Местоположение</label><input id="warehouse-location" maxLength={300} value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Например, корпус 1, помещение 205" /></div>
+              {error && <div className="modal-error">{error}</div>}
+              <div className="modal-actions"><button className="secondary-button" type="button" onClick={close} disabled={saving}>Отмена</button><button className="primary-button" type="submit" disabled={saving}>{saving ? 'Сохранение...' : editing ? 'Сохранить изменения' : 'Создать склад'}</button></div>
+            </form>
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
 function App() {
   const [departments, setDepartments] = useState<Department[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
@@ -1707,7 +1942,9 @@ function App() {
             </>
           )}
 
-          {!isDataSection && (
+          {activeSection === 'warehouses' && <WarehousesSection />}
+
+          {!isDataSection && activeSection !== 'warehouses' && (
             <section className="placeholder-card">
               <div className="eyebrow">РАЗДЕЛ СИСТЕМЫ</div>
               <h1>{currentTitle}</h1>
