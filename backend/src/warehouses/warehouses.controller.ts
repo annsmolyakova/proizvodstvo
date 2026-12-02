@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -12,7 +13,7 @@ import { WarehousesService } from './warehouses.service.js';
 import { CreateWarehouseDto } from './dto/create-warehouse.dto.js';
 import { UpdateWarehouseDto } from './dto/update-warehouse.dto.js';
 
-@Controller('api/warehouses')
+@Controller('warehouses')
 export class WarehousesController {
   constructor(
     private readonly warehousesService: WarehousesService,

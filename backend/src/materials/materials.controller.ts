@@ -12,7 +12,7 @@ import { MaterialsService } from './materials.service.js';
 import { CreateMaterialDto } from './dto/create-material.dto.js';
 import { UpdateMaterialDto } from './dto/update-material.dto.js';
 
-@Controller('api/materials')
+@Controller('materials')
 export class MaterialsController {
   constructor(
     private readonly materialsService: MaterialsService,

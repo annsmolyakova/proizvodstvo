@@ -76,14 +76,12 @@ export interface Equipment {
   departmentId: string;
   status: EquipmentStatus;
   commissionedAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   department?: Department;
-  maintenance?: Array<{
-    id: string;
-    [key: string]: unknown;
-  }>;
   _count?: {
-    productionOperations?: number;
-    maintenance?: number;
+    productionOperations: number;
+    maintenance: number;
   };
 }
 
@@ -113,9 +111,9 @@ export interface Material {
   id: string;
   sku: string;
   name: string;
-  unit: string;
   description: string | null;
-  minimumStock: number | string;
+  unit: string;
+  minimumStock: number;
   isActive: boolean;
   createdAt?: string;
   updatedAt?: string;
@@ -124,21 +122,111 @@ export interface Material {
 export interface MaterialPayload {
   sku: string;
   name: string;
-  unit: string;
   description?: string | null;
-  minimumStock: number;
+  unit: string;
+  minimumStock?: number;
+  isActive?: boolean;
 }
 
 export interface MaterialUpdatePayload {
   sku?: string;
   name?: string;
-  unit?: string;
   description?: string | null;
+  unit?: string;
   minimumStock?: number;
+  isActive?: boolean;
 }
 
 // ============================================================
-// ОБЩАЯ ФУНКЦИЯ HTTP-ЗАПРОСОВ
+// СКЛАДЫ
+// ============================================================
+
+export interface Warehouse {
+  id: string;
+  name: string;
+  location: string | null;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+  _count?: {
+    balances: number;
+    transactions: number;
+  };
+}
+
+export interface WarehousePayload {
+  name: string;
+  location?: string | null;
+}
+
+export interface WarehouseUpdatePayload {
+  name?: string;
+  location?: string | null;
+}
+
+// ============================================================
+// ПРОДУКЦИЯ
+// ============================================================
+
+export interface ProductOperation {
+  id: string;
+  productId: string;
+  sequenceNumber: number;
+  name: string;
+  description: string | null;
+  durationMinutes: number;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface Product {
+  id: string;
+  sku: string;
+  name: string;
+  description: string | null;
+  unit: string;
+  isActive: boolean;
+  operations?: ProductOperation[];
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: {
+    operations: number;
+    productionOrders?: number;
+  };
+}
+
+export interface ProductPayload {
+  sku: string;
+  name: string;
+  description?: string | null;
+  unit: string;
+  isActive?: boolean;
+}
+
+export interface ProductUpdatePayload {
+  sku?: string;
+  name?: string;
+  description?: string | null;
+  unit?: string;
+  isActive?: boolean;
+}
+
+export interface ProductOperationPayload {
+  sequenceNumber: number;
+  name: string;
+  description?: string | null;
+  durationMinutes: number;
+}
+
+export interface ProductOperationUpdatePayload {
+  sequenceNumber?: number;
+  name?: string;
+  description?: string | null;
+  durationMinutes?: number;
+}
+
+// ============================================================
+// ОБЩАЯ HTTP-ФУНКЦИЯ
 // ============================================================
 
 async function request<T>(
@@ -167,7 +255,7 @@ async function request<T>(
         message = data.error;
       }
     } catch {
-      // Сервер вернул ответ не в формате JSON.
+      // Ответ сервера не является JSON.
     }
 
     throw new Error(message);
@@ -187,6 +275,9 @@ async function request<T>(
 export const departmentsApi = {
   getAll: () =>
     request<Department[]>('/api/departments'),
+
+  getById: (id: string) =>
+    request<Department>(`/api/departments/${id}`),
 
   create: (data: DepartmentPayload) =>
     request<Department>('/api/departments', {
@@ -255,7 +346,9 @@ export const employeesApi = {
   reactivate: (id: string) =>
     request<Employee>(`/api/employees/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({ isActive: true }),
+      body: JSON.stringify({
+        isActive: true,
+      }),
     }),
 };
 
@@ -311,26 +404,8 @@ export const equipmentApi = {
 // ============================================================
 
 export const materialsApi = {
-  getAll: (params?: {
-    isActive?: boolean;
-    search?: string;
-  }) => {
-    const searchParams = new URLSearchParams();
-
-    if (params?.isActive !== undefined) {
-      searchParams.set('isActive', String(params.isActive));
-    }
-
-    if (params?.search) {
-      searchParams.set('search', params.search);
-    }
-
-    const query = searchParams.toString();
-
-    return request<Material[]>(
-      `/api/materials${query ? `?${query}` : ''}`,
-    );
-  },
+  getAll: () =>
+    request<Material[]>('/api/materials'),
 
   getById: (id: string) =>
     request<Material>(`/api/materials/${id}`),
@@ -349,6 +424,109 @@ export const materialsApi = {
 
   deactivate: (id: string) =>
     request<Material>(`/api/materials/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+// ============================================================
+// API СКЛАДОВ
+// ============================================================
+
+export const warehousesApi = {
+  getAll: (params?: { isActive?: boolean }) => {
+    const searchParams = new URLSearchParams();
+
+    if (params?.isActive !== undefined) {
+      searchParams.set('isActive', String(params.isActive));
+    }
+
+    const query = searchParams.toString();
+
+    return request<Warehouse[]>(
+      `/api/warehouses${query ? `?${query}` : ''}`,
+    );
+  },
+
+  getById: (id: string) =>
+    request<Warehouse>(`/api/warehouses/${id}`),
+
+  create: (data: WarehousePayload) =>
+    request<Warehouse>('/api/warehouses', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  update: (id: string, data: WarehouseUpdatePayload) =>
+    request<Warehouse>(`/api/warehouses/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  deactivate: (id: string) =>
+    request<Warehouse>(`/api/warehouses/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+// ============================================================
+// API ПРОДУКЦИИ
+// ============================================================
+
+export const productsApi = {
+  getAll: () =>
+    request<Product[]>('/api/products'),
+
+  getById: (id: string) =>
+    request<Product>(`/api/products/${id}`),
+
+  create: (data: ProductPayload) =>
+    request<Product>('/api/products', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
+
+  update: (id: string, data: ProductUpdatePayload) =>
+    request<Product>(`/api/products/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  deactivate: (id: string) =>
+    request<Product>(`/api/products/${id}`, {
+      method: 'DELETE',
+    }),
+};
+
+// ============================================================
+// API ТЕХНОЛОГИЧЕСКИХ ОПЕРАЦИЙ ПРОДУКЦИИ
+// ============================================================
+
+export const productOperationsApi = {
+  getAll: (productId: string) =>
+    request<ProductOperation[]>(
+      `/api/product-operations/product/${productId}`,
+    ),
+
+  getById: (id: string) =>
+    request<ProductOperation>(`/api/product-operations/${id}`),
+
+  create: (productId: string, data: ProductOperationPayload) =>
+    request<ProductOperation>(
+      `/api/product-operations/product/${productId}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    ),
+
+  update: (id: string, data: ProductOperationUpdatePayload) =>
+    request<ProductOperation>(`/api/product-operations/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    }),
+
+  remove: (id: string) =>
+    request<void>(`/api/product-operations/${id}`, {
       method: 'DELETE',
     }),
 };
