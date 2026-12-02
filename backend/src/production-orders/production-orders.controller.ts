@@ -1,4 +1,3 @@
-
 import {
   Body,
   Controller,
@@ -9,11 +8,12 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
+
 import { ProductionOrdersService } from './production-orders.service.js';
 import { CreateProductionOrderDto } from './dto/create-production-order.dto.js';
 import { UpdateProductionOrderDto } from './dto/update-production-order.dto.js';
 
-@Controller('api/production-orders')
+@Controller('production-orders')
 export class ProductionOrdersController {
   constructor(
     private readonly productionOrdersService: ProductionOrdersService,

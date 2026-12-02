@@ -12,7 +12,7 @@ import { EquipmentService } from './equipment.service.js';
 import { CreateEquipmentDto } from './dto/create-equipment.dto.js';
 import { UpdateEquipmentDto } from './dto/update-equipment.dto.js';
 
-@Controller('api/equipment')
+@Controller('equipment')
 export class EquipmentController {
   constructor(
     private readonly equipmentService: EquipmentService,

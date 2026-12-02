@@ -5,7 +5,14 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { ProductionOperationStatus, ProductionOrderStatus, EquipmentStatus, Prisma } from '@prisma/client';
+
+import {
+  ProductionOperationStatus,
+  ProductionOrderStatus,
+  EquipmentStatus,
+  Prisma,
+} from '@prisma/client';
+
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AssignProductionOperationDto } from './dto/assign-production-operation.dto.js';
 import { CompleteProductionOperationDto } from './dto/complete-production-operation.dto.js';
@@ -15,6 +22,8 @@ export class ProductionOperationsService {
   constructor(private readonly prisma: PrismaService) {}
 
   async findByOrder(orderId: string) {
+    this.validateId(orderId, 'заказа');
+
     const order = await this.prisma.productionOrder.findUnique({
       where: { id: orderId },
     });
@@ -100,6 +109,11 @@ export class ProductionOperationsService {
         );
       }
 
+      await this.ensureDepartmentActive(
+        tx,
+        operation.productionOrder.departmentId,
+      );
+
       const employee = await tx.employee.findUnique({
         where: { id: dto.employeeId },
       });
@@ -108,7 +122,9 @@ export class ProductionOperationsService {
         throw new BadRequestException('Сотрудник не найден или неактивен');
       }
 
-      if (employee.departmentId !== operation.productionOrder.departmentId) {
+      if (
+        employee.departmentId !== operation.productionOrder.departmentId
+      ) {
         throw new BadRequestException(
           'Сотрудник должен относиться к подразделению производственного заказа',
         );
@@ -122,7 +138,9 @@ export class ProductionOperationsService {
         throw new BadRequestException('Оборудование не найдено');
       }
 
-      if (equipment.departmentId !== operation.productionOrder.departmentId) {
+      if (
+        equipment.departmentId !== operation.productionOrder.departmentId
+      ) {
         throw new BadRequestException(
           'Оборудование должно относиться к подразделению производственного заказа',
         );
@@ -160,10 +178,14 @@ export class ProductionOperationsService {
       }
 
       if (operation.status !== ProductionOperationStatus.PLANNED) {
-        throw new ConflictException('Операцию нельзя запустить в текущем статусе');
+        throw new ConflictException(
+          'Операцию нельзя запустить в текущем статусе',
+        );
       }
 
-      if (operation.productionOrder.status !== ProductionOrderStatus.IN_PROGRESS) {
+      if (
+        operation.productionOrder.status !== ProductionOrderStatus.IN_PROGRESS
+      ) {
         throw new ConflictException(
           'Сначала переведите производственный заказ в статус IN_PROGRESS',
         );
@@ -175,6 +197,17 @@ export class ProductionOperationsService {
         );
       }
 
+      await this.ensureDepartmentActive(
+        tx,
+        operation.productionOrder.departmentId,
+      );
+
+      await this.ensureEmployeeValid(
+        tx,
+        operation.employeeId,
+        operation.productionOrder.departmentId,
+      );
+
       await this.ensurePreviousOperationsCompleted(tx, operation);
 
       await this.ensureResourcesAvailable(
@@ -184,18 +217,11 @@ export class ProductionOperationsService {
         operation.equipmentId,
       );
 
-      const equipment = await tx.equipment.findUnique({
-        where: { id: operation.equipmentId },
-      });
-
-      if (!equipment || equipment.status !== EquipmentStatus.AVAILABLE) {
-        throw new ConflictException('Оборудование недоступно');
-      }
-
-      await tx.equipment.update({
-        where: { id: operation.equipmentId },
-        data: { status: EquipmentStatus.IN_USE },
-      });
+      await this.acquireEquipment(
+        tx,
+        operation.equipmentId,
+        operation.productionOrder.departmentId,
+      );
 
       return tx.productionOperation.update({
         where: { id },
@@ -224,7 +250,9 @@ export class ProductionOperationsService {
       }
 
       if (operation.status !== ProductionOperationStatus.IN_PROGRESS) {
-        throw new ConflictException('Приостановить можно только выполняемую операцию');
+        throw new ConflictException(
+          'Приостановить можно только выполняемую операцию',
+        );
       }
 
       if (operation.equipmentId) {
@@ -262,16 +290,33 @@ export class ProductionOperationsService {
       }
 
       if (operation.status !== ProductionOperationStatus.PAUSED) {
-        throw new ConflictException('Возобновить можно только приостановленную операцию');
+        throw new ConflictException(
+          'Возобновить можно только приостановленную операцию',
+        );
       }
 
-      if (operation.productionOrder.status !== ProductionOrderStatus.IN_PROGRESS) {
-        throw new ConflictException('Производственный заказ не находится в работе');
+      if (
+        operation.productionOrder.status !== ProductionOrderStatus.IN_PROGRESS
+      ) {
+        throw new ConflictException(
+          'Производственный заказ не находится в работе',
+        );
       }
 
       if (!operation.employeeId || !operation.equipmentId) {
         throw new BadRequestException('У операции не назначены ресурсы');
       }
+
+      await this.ensureDepartmentActive(
+        tx,
+        operation.productionOrder.departmentId,
+      );
+
+      await this.ensureEmployeeValid(
+        tx,
+        operation.employeeId,
+        operation.productionOrder.departmentId,
+      );
 
       await this.ensureResourcesAvailable(
         tx,
@@ -280,18 +325,11 @@ export class ProductionOperationsService {
         operation.equipmentId,
       );
 
-      const equipment = await tx.equipment.findUnique({
-        where: { id: operation.equipmentId },
-      });
-
-      if (!equipment || equipment.status !== EquipmentStatus.AVAILABLE) {
-        throw new ConflictException('Оборудование недоступно для возобновления');
-      }
-
-      await tx.equipment.update({
-        where: { id: operation.equipmentId },
-        data: { status: EquipmentStatus.IN_USE },
-      });
+      await this.acquireEquipment(
+        tx,
+        operation.equipmentId,
+        operation.productionOrder.departmentId,
+      );
 
       return tx.productionOperation.update({
         where: { id },
@@ -325,6 +363,14 @@ export class ProductionOperationsService {
       if (operation.status !== ProductionOperationStatus.IN_PROGRESS) {
         throw new ConflictException(
           'Количество можно изменять только у выполняемой операции',
+        );
+      }
+
+      if (
+        operation.productionOrder.status !== ProductionOrderStatus.IN_PROGRESS
+      ) {
+        throw new ConflictException(
+          'Нельзя изменять прогресс операции: заказ не находится в работе',
         );
       }
 
@@ -388,10 +434,8 @@ export class ProductionOperationsService {
         });
       }
 
-      const allCompleted = allOperations.every((item) =>
-        item.id === operation.id
-          ? isCompleted
-          : item.status === ProductionOperationStatus.COMPLETED,
+      const allCompleted = allOperations.every(
+        (item) => item.status === ProductionOperationStatus.COMPLETED,
       );
 
       if (allCompleted) {
@@ -400,18 +444,74 @@ export class ProductionOperationsService {
           data: {
             status: ProductionOrderStatus.COMPLETED,
             completedQuantity: lastOperation
-              ? new Prisma.Decimal(
-                  lastOperation.id === operation.id
-                    ? newQuantity
-                    : lastOperation.completedQuantity,
-                )
+              ? new Prisma.Decimal(lastOperation.completedQuantity)
               : newQuantity,
-          },
+        },
         });
       }
 
       return updatedOperation;
     });
+  }
+
+  private async ensureDepartmentActive(
+    tx: Prisma.TransactionClient,
+    departmentId: string,
+  ): Promise<void> {
+    const department = await tx.department.findUnique({
+      where: { id: departmentId },
+    });
+
+    if (!department || !department.isActive) {
+      throw new ConflictException(
+        'Подразделение производственного заказа неактивно',
+      );
+    }
+  }
+
+  private async ensureEmployeeValid(
+    tx: Prisma.TransactionClient,
+    employeeId: string,
+    departmentId: string,
+  ): Promise<void> {
+    const employee = await tx.employee.findUnique({
+      where: { id: employeeId },
+    });
+
+    if (!employee || !employee.isActive) {
+      throw new ConflictException(
+        'Назначенный сотрудник не найден или неактивен',
+      );
+    }
+
+    if (employee.departmentId !== departmentId) {
+      throw new ConflictException(
+        'Назначенный сотрудник не относится к подразделению заказа',
+      );
+    }
+  }
+
+  private async acquireEquipment(
+    tx: Prisma.TransactionClient,
+    equipmentId: string,
+    departmentId: string,
+  ): Promise<void> {
+    const result = await tx.equipment.updateMany({
+      where: {
+        id: equipmentId,
+        departmentId,
+        status: EquipmentStatus.AVAILABLE,
+      },
+      data: {
+        status: EquipmentStatus.IN_USE,
+      },
+    });
+
+    if (result.count !== 1) {
+      throw new ConflictException(
+        'Оборудование недоступно или не относится к подразделению заказа',
+      );
+    }
   }
 
   private async ensurePreviousOperationsCompleted(
@@ -454,7 +554,9 @@ export class ProductionOperationsService {
     });
 
     if (employeeBusy) {
-      throw new ConflictException('Сотрудник уже выполняет другую операцию');
+      throw new ConflictException(
+        'Сотрудник уже выполняет другую операцию',
+      );
     }
 
     const equipmentBusy = await tx.productionOperation.findFirst({
@@ -466,17 +568,21 @@ export class ProductionOperationsService {
     });
 
     if (equipmentBusy) {
-      throw new ConflictException('Оборудование уже используется в другой операции');
+      throw new ConflictException(
+        'Оборудование уже используется в другой операции',
+      );
     }
   }
 
-  private validateId(id: string): void {
+  private validateId(id: string, entity = 'операции'): void {
     if (
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
         id,
       )
     ) {
-      throw new BadRequestException('Некорректный идентификатор операции');
+      throw new BadRequestException(
+        `Некорректный идентификатор ${entity}`,
+      );
     }
   }
 }

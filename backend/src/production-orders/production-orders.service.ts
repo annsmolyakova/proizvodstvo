@@ -450,6 +450,12 @@ export class ProductionOrdersService {
   }
 
   async changeStatus(id: string, status: string) {
+    if (!isValidUUID(id)) {
+      throw new BadRequestException(
+        'Некорректный ID производственного заказа',
+      );
+    }
+
     const allowedTransitions: Record<string, string[]> = {
       DRAFT: ['PLANNED', 'CANCELLED'],
       PLANNED: ['IN_PROGRESS', 'CANCELLED'],
@@ -552,6 +558,42 @@ export class ProductionOrdersService {
             'Нельзя завершить заказ: не все производственные операции выполнены',
           );
         }
+      }
+
+      if (status === 'CANCELLED') {
+        const equipmentIdsToRelease = order.operations
+          .filter(
+            (operation) =>
+              operation.status === 'IN_PROGRESS' &&
+              operation.equipmentId !== null,
+          )
+          .map((operation) => operation.equipmentId as string);
+
+        if (equipmentIdsToRelease.length > 0) {
+          await tx.equipment.updateMany({
+            where: {
+              id: {
+                in: equipmentIdsToRelease,
+              },
+              status: 'IN_USE',
+            },
+            data: {
+              status: 'AVAILABLE',
+            },
+          });
+        }
+
+        await tx.productionOperation.updateMany({
+          where: {
+            productionOrderId: id,
+            status: {
+              in: ['PLANNED', 'IN_PROGRESS', 'PAUSED'],
+            },
+          },
+          data: {
+            status: 'CANCELLED',
+          },
+        });
       }
 
       return tx.productionOrder.update({
