@@ -1,3 +1,4 @@
+
 import {
   BadRequestException,
   ConflictException,
@@ -13,7 +14,11 @@ export class QualityService {
   constructor(private readonly prisma: PrismaService) {}
 
   private validateUUID(id: string): void {
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    if (
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+        id,
+      )
+    ) {
       throw new BadRequestException('Некорректный UUID');
     }
   }
@@ -54,7 +59,9 @@ export class QualityService {
           });
 
           if (!order) {
-            throw new NotFoundException('Производственный заказ не найден');
+            throw new NotFoundException(
+              'Производственный заказ не найден',
+            );
           }
 
           let availableQuantity: Prisma.Decimal;
@@ -71,7 +78,9 @@ export class QualityService {
               );
             }
 
-            if (operation.productionOrderId !== dto.productionOrderId) {
+            if (
+              operation.productionOrderId !== dto.productionOrderId
+            ) {
               throw new BadRequestException(
                 'Производственная операция не относится к указанному заказу',
               );
@@ -120,7 +129,8 @@ export class QualityService {
             );
           }
 
-          const remainingQuantity = availableQuantity.minus(alreadyInspected);
+          const remainingQuantity =
+            availableQuantity.minus(alreadyInspected);
 
           if (inspected.greaterThan(remainingQuantity)) {
             throw new BadRequestException(
@@ -131,17 +141,42 @@ export class QualityService {
           return tx.qualityInspection.create({
             data: {
               productionOrderId: dto.productionOrderId,
-              productionOperationId: dto.productionOperationId ?? null,
+              productionOperationId:
+                dto.productionOperationId ?? null,
               inspectorEmployeeId: dto.inspectorEmployeeId,
               inspectedQuantity: inspected,
               acceptedQuantity: accepted,
               rejectedQuantity: rejected,
-              defectDescription: dto.defectDescription ?? null,
+              defectDescription:
+                dto.defectDescription?.trim() || null,
+            },
+            include: {
+              productionOrder: {
+                select: {
+                  id: true,
+                  orderNumber: true,
+                },
+              },
+              productionOperation: {
+                select: {
+                  id: true,
+                  name: true,
+                  sequenceNumber: true,
+                },
+              },
+              inspector: {
+                select: {
+                  id: true,
+                  fullName: true,
+                  personnelNumber: true,
+                },
+              },
             },
           });
         },
         {
-          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          isolationLevel:
+            Prisma.TransactionIsolationLevel.Serializable,
         },
       );
     } catch (error) {
@@ -166,12 +201,40 @@ export class QualityService {
     });
 
     if (!order) {
-      throw new NotFoundException('Производственный заказ не найден');
+      throw new NotFoundException(
+        'Производственный заказ не найден',
+      );
     }
 
     return this.prisma.qualityInspection.findMany({
-      where: { productionOrderId: orderId },
-      orderBy: { createdAt: 'desc' },
+      where: {
+        productionOrderId: orderId,
+      },
+      include: {
+        productionOrder: {
+          select: {
+            id: true,
+            orderNumber: true,
+          },
+        },
+        productionOperation: {
+          select: {
+            id: true,
+            name: true,
+            sequenceNumber: true,
+          },
+        },
+        inspector: {
+          select: {
+            id: true,
+            fullName: true,
+            personnelNumber: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
     });
   }
 
@@ -180,10 +243,34 @@ export class QualityService {
 
     const inspection = await this.prisma.qualityInspection.findUnique({
       where: { id },
+      include: {
+        productionOrder: {
+          select: {
+            id: true,
+            orderNumber: true,
+          },
+        },
+        productionOperation: {
+          select: {
+            id: true,
+            name: true,
+            sequenceNumber: true,
+          },
+        },
+        inspector: {
+          select: {
+            id: true,
+            fullName: true,
+            personnelNumber: true,
+          },
+        },
+      },
     });
 
     if (!inspection) {
-      throw new NotFoundException('Запись контроля качества не найдена');
+      throw new NotFoundException(
+        'Запись контроля качества не найдена',
+      );
     }
 
     return inspection;

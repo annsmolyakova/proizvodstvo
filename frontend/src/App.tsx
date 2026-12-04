@@ -1,5 +1,11 @@
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type FormEvent,
+} from 'react';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   departmentsApi,
   employeesApi,
@@ -12,7 +18,18 @@ import {
   type Material,
   type MaterialPayload,
 } from './api/client';
+
 import './App.css';
+
+import ProductsSection from './ProductsSection';
+import ProductionOrdersSection from './ProductionOrdersSection';
+import ProductionOperationsSection from './ProductionOperationsSection';
+import QualitySection from './QualitySection';
+import MaintenanceSection from './MaintenanceSection';
+
+// ============================================================
+// ТИПЫ ИНТЕРФЕЙСА
+// ============================================================
 
 type MenuItem = {
   title: string;
@@ -51,6 +68,28 @@ type MaterialForm = {
   minimumStock: string;
 };
 
+type Warehouse = {
+  id: string;
+  name: string;
+  location: string | null;
+  isActive: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  _count?: {
+    balances: number;
+    transactions: number;
+  };
+};
+
+type WarehousePayload = {
+  name: string;
+  location: string | null;
+};
+
+// ============================================================
+// НАВИГАЦИЯ
+// ============================================================
+
 const menuItems: MenuItem[] = [
   { title: 'Обзор', icon: '◈', section: 'overview' },
   { title: 'Подразделения', icon: '▦', section: 'departments' },
@@ -64,6 +103,10 @@ const menuItems: MenuItem[] = [
   { title: 'Контроль качества', icon: '✓', section: 'quality' },
   { title: 'Обслуживание', icon: '🔧', section: 'maintenance' },
 ];
+
+// ============================================================
+// ПУСТЫЕ ФОРМЫ
+// ============================================================
 
 const emptyDepartmentForm: DepartmentForm = {
   name: '',
@@ -96,6 +139,10 @@ const emptyMaterialForm: MaterialForm = {
   minimumStock: '0',
 };
 
+// ============================================================
+// СТАТУСЫ ОБОРУДОВАНИЯ
+// ============================================================
+
 const equipmentStatuses: {
   value: EquipmentStatus;
   label: string;
@@ -105,6 +152,10 @@ const equipmentStatuses: {
   { value: 'MAINTENANCE', label: 'На обслуживании' },
   { value: 'DECOMMISSIONED', label: 'Списано' },
 ];
+
+// ============================================================
+// ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ
+// ============================================================
 
 function getErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
@@ -132,77 +183,105 @@ function getEquipmentStatusClass(status: EquipmentStatus) {
   }
 }
 
+// ============================================================
+// API СКЛАДОВ
+// ============================================================
 
-type Warehouse = {
-  id: string;
-  name: string;
-  location: string | null;
-  isActive: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-  _count?: { balances: number; transactions: number };
-};
-
-type WarehousePayload = { name: string; location: string | null };
-
-// Backend NestJS: global prefix /api, controller /warehouses.
-// If VITE_API_URL is configured, it is used as the API base; otherwise localhost:3000/api.
 const warehouseApiBase = (() => {
-  const configured = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '');
-  if (!configured) return 'http://localhost:3000/api';
-  return configured.endsWith('/api') ? configured : `${configured}/api`;
+  const configured = (
+    import.meta.env.VITE_API_URL as string | undefined
+  )?.replace(/\/$/, '');
+
+  if (!configured) {
+    return 'http://localhost:3000/api';
+  }
+
+  return configured.endsWith('/api')
+    ? configured
+    : `${configured}/api`;
 })();
 
-async function warehouseRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${warehouseApiBase}/warehouses${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(init?.headers ?? {}),
+async function warehouseRequest<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
+  const response = await fetch(
+    `${warehouseApiBase}/warehouses${path}`,
+    {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(init?.headers ?? {}),
+      },
     },
-  });
+  );
+
   const data = await response.json().catch(() => null);
+
   if (!response.ok) {
     const message = Array.isArray(data?.message)
       ? data.message.join(', ')
       : data?.message;
-    throw new Error(message || `Ошибка запроса (${response.status})`);
+
+    throw new Error(
+      message || `Ошибка запроса (${response.status})`,
+    );
   }
+
   return data as T;
 }
+
+// ============================================================
+// РАЗДЕЛ: СКЛАДЫ
+// ============================================================
 
 function WarehousesSection() {
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+
   const [search, setSearch] = useState('');
   const [showArchived, setShowArchived] = useState(false);
+
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Warehouse | null>(null);
+
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
+
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
     setError('');
+
     try {
-      const result = await warehouseRequest<Warehouse[]>(showArchived ? '?isActive=false' : '?isActive=true');
+      const result = await warehouseRequest<Warehouse[]>(
+        showArchived ? '?isActive=false' : '?isActive=true',
+      );
+
       setWarehouses(result);
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось загрузить склады.'));
+      setError(
+        getErrorMessage(err, 'Не удалось загрузить склады.'),
+      );
     } finally {
       setLoading(false);
     }
   }, [showArchived]);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return warehouses.filter((item) =>
-      item.name.toLowerCase().includes(query) || (item.location ?? '').toLowerCase().includes(query),
+
+    return warehouses.filter(
+      (item) =>
+        item.name.toLowerCase().includes(query) ||
+        (item.location ?? '').toLowerCase().includes(query),
     );
   }, [warehouses, search]);
 
@@ -217,6 +296,7 @@ function WarehousesSection() {
 
   const openEdit = (item: Warehouse) => {
     if (!item.isActive) return;
+
     setEditing(item);
     setName(item.name);
     setLocation(item.location ?? '');
@@ -227,6 +307,7 @@ function WarehousesSection() {
 
   const close = () => {
     if (saving) return;
+
     setModalOpen(false);
     setEditing(null);
     setName('');
@@ -234,50 +315,98 @@ function WarehousesSection() {
     setError('');
   };
 
-  const save = async (event: React.FormEvent<HTMLFormElement>) => {
+  const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     const cleanName = name.trim();
     const cleanLocation = location.trim();
+
     if (cleanName.length < 2 || cleanName.length > 150) {
-      setError('Название склада должно содержать от 2 до 150 символов.');
+      setError(
+        'Название склада должно содержать от 2 до 150 символов.',
+      );
       return;
     }
+
     if (cleanLocation.length > 300) {
-      setError('Местоположение не должно превышать 300 символов.');
+      setError(
+        'Местоположение не должно превышать 300 символов.',
+      );
       return;
     }
+
     setSaving(true);
     setError('');
     setNotice('');
-    const payload: WarehousePayload = { name: cleanName, location: cleanLocation || null };
+
+    const payload: WarehousePayload = {
+      name: cleanName,
+      location: cleanLocation || null,
+    };
+
     try {
       if (editing) {
-        await warehouseRequest<Warehouse>(`/${editing.id}`, { method: 'PUT', body: JSON.stringify(payload) });
+        await warehouseRequest<Warehouse>(
+          `/${editing.id}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          },
+        );
+
         setNotice('Изменения склада сохранены.');
       } else {
-        await warehouseRequest<Warehouse>('', { method: 'POST', body: JSON.stringify(payload) });
+        await warehouseRequest<Warehouse>(
+          '',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+
         setNotice('Склад успешно создан.');
       }
+
       setModalOpen(false);
       setEditing(null);
+
       await load();
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось сохранить склад.'));
+      setError(
+        getErrorMessage(err, 'Не удалось сохранить склад.'),
+      );
     } finally {
       setSaving(false);
     }
   };
 
   const archive = async (item: Warehouse) => {
-    if (!window.confirm(`Переместить склад «${item.name}» в архив?`)) return;
+    if (
+      !window.confirm(
+        `Переместить склад «${item.name}» в архив?`,
+      )
+    ) {
+      return;
+    }
+
     setError('');
     setNotice('');
+
     try {
-      await warehouseRequest<void>(`/${item.id}`, { method: 'DELETE' });
-      setNotice(`Склад «${item.name}» перемещён в архив.`);
+      await warehouseRequest<void>(
+        `/${item.id}`,
+        { method: 'DELETE' },
+      );
+
+      setNotice(
+        `Склад «${item.name}» перемещён в архив.`,
+      );
+
       await load();
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось архивировать склад.'));
+      setError(
+        getErrorMessage(err, 'Не удалось архивировать склад.'),
+      );
     }
   };
 
@@ -285,18 +414,46 @@ function WarehousesSection() {
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">УЧЁТ СКЛАДСКОЙ ИНФРАСТРУКТУРЫ</div>
+          <div className="eyebrow">
+            УЧЁТ СКЛАДСКОЙ ИНФРАСТРУКТУРЫ
+          </div>
+
           <h1>Склады</h1>
-          <p className="page-description">Создание и ведение списка складов предприятия.</p>
+
+          <p className="page-description">
+            Создание и ведение списка складов предприятия.
+          </p>
         </div>
+
         <div className="heading-actions">
-          <button className="secondary-button" type="button" onClick={() => void load()} disabled={loading}>↻ Обновить</button>
-          {!showArchived && <button className="primary-button" type="button" onClick={openCreate}>＋ Новый склад</button>}
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+          >
+            ↻ Обновить
+          </button>
+
+          {!showArchived && (
+            <button
+              className="primary-button"
+              type="button"
+              onClick={openCreate}
+            >
+              ＋ Новый склад
+            </button>
+          )}
         </div>
       </div>
 
-      {notice && <div className="notice-message">{notice}</div>}
-      {error && !modalOpen && <div className="alert-message">{error}</div>}
+      {notice && (
+        <div className="notice-message">{notice}</div>
+      )}
+
+      {error && !modalOpen && (
+        <div className="alert-message">{error}</div>
+      )}
 
       <section className="content-card">
         <div className="card-heading">
@@ -304,61 +461,268 @@ function WarehousesSection() {
             <h2>Список складов</h2>
             <p>Всего записей: {warehouses.length}</p>
           </div>
+
           <div className="table-toolbar">
-            <input className="search-input" type="search" placeholder="Поиск по названию или адресу..." value={search} onChange={(event) => setSearch(event.target.value)} />
+            <input
+              className="search-input"
+              type="search"
+              placeholder="Поиск по названию или адресу..."
+              value={search}
+              onChange={(event) =>
+                setSearch(event.target.value)
+              }
+            />
+
             <label className="inactive-filter">
-              <input type="checkbox" checked={showArchived} onChange={(event) => setShowArchived(event.target.checked)} />
+              <input
+                type="checkbox"
+                checked={showArchived}
+                onChange={(event) =>
+                  setShowArchived(event.target.checked)
+                }
+              />
               Архив
             </label>
           </div>
         </div>
 
         {loading ? (
-          <div className="state-message"><p>Загрузка складов...</p></div>
+          <div className="state-message">
+            <p>Загрузка складов...</p>
+          </div>
         ) : error ? (
-          <div className="state-message"><h3>Не удалось получить данные</h3><p>{error}</p><button className="secondary-button" type="button" onClick={() => void load()}>Повторить</button></div>
+          <div className="state-message">
+            <h3>Не удалось получить данные</h3>
+            <p>{error}</p>
+
+            <button
+              className="secondary-button"
+              type="button"
+              onClick={() => void load()}
+            >
+              Повторить
+            </button>
+          </div>
         ) : filtered.length === 0 ? (
           <div className="state-message">
             <div className="state-icon">▤</div>
-            <h3>{warehouses.length === 0 ? (showArchived ? 'В архиве пока нет складов' : 'Складов пока нет') : 'Ничего не найдено'}</h3>
-            <p>{search ? 'Измените поисковый запрос.' : showArchived ? 'Архивные склады появятся здесь.' : 'Добавьте первый склад предприятия.'}</p>
+
+            <h3>
+              {warehouses.length === 0
+                ? showArchived
+                  ? 'В архиве пока нет складов'
+                  : 'Складов пока нет'
+                : 'Ничего не найдено'}
+            </h3>
+
+            <p>
+              {search
+                ? 'Измените поисковый запрос.'
+                : showArchived
+                  ? 'Архивные склады появятся здесь.'
+                  : 'Добавьте первый склад предприятия.'}
+            </p>
           </div>
         ) : (
           <div className="table-wrapper">
             <table>
-              <thead><tr><th>НАЗВАНИЕ</th><th>МЕСТОПОЛОЖЕНИЕ</th><th>ЯЧЕЕК / ОСТАТКОВ</th><th>ОПЕРАЦИЙ</th><th>СТАТУС</th><th>ДЕЙСТВИЯ</th></tr></thead>
+              <thead>
+                <tr>
+                  <th>НАЗВАНИЕ</th>
+                  <th>МЕСТОПОЛОЖЕНИЕ</th>
+                  <th>ЯЧЕЕК / ОСТАТКОВ</th>
+                  <th>ОПЕРАЦИЙ</th>
+                  <th>СТАТУС</th>
+                  <th>ДЕЙСТВИЯ</th>
+                </tr>
+              </thead>
+
               <tbody>
                 {filtered.map((item) => (
                   <tr key={item.id}>
-                    <td><div className="department-name"><span className="department-symbol">▤</span><strong>{item.name}</strong></div></td>
+                    <td>
+                      <div className="department-name">
+                        <span className="department-symbol">
+                          ▤
+                        </span>
+                        <strong>{item.name}</strong>
+                      </div>
+                    </td>
+
                     <td>{item.location || '—'}</td>
-                    <td>{item._count?.balances ?? '—'}</td>
-                    <td>{item._count?.transactions ?? '—'}</td>
-                    <td><span className={`status-badge ${item.isActive ? 'active-badge' : 'inactive-badge'}`}><span />{item.isActive ? 'Активен' : 'В архиве'}</span></td>
-                    <td><div className="row-actions">
-                      {item.isActive ? <>
-                        <button className="table-action edit-action" type="button" onClick={() => openEdit(item)}>Изменить</button>
-                        <button className="table-action deactivate-action" type="button" onClick={() => void archive(item)}>В архив</button>
-                      </> : <span className="description-cell">Архив</span>}
-                    </div></td>
+
+                    <td>
+                      {item._count?.balances ?? '—'}
+                    </td>
+
+                    <td>
+                      {item._count?.transactions ?? '—'}
+                    </td>
+
+                    <td>
+                      <span
+                        className={`status-badge ${
+                          item.isActive
+                            ? 'active-badge'
+                            : 'inactive-badge'
+                        }`}
+                      >
+                        <span />
+                        {item.isActive
+                          ? 'Активен'
+                          : 'В архиве'}
+                      </span>
+                    </td>
+
+                    <td>
+                      <div className="row-actions">
+                        {item.isActive ? (
+                          <>
+                            <button
+                              className="table-action edit-action"
+                              type="button"
+                              onClick={() => openEdit(item)}
+                            >
+                              Изменить
+                            </button>
+
+                            <button
+                              className="table-action deactivate-action"
+                              type="button"
+                              onClick={() => void archive(item)}
+                            >
+                              В архив
+                            </button>
+                          </>
+                        ) : (
+                          <span className="description-cell">
+                            Архив
+                          </span>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-        <div className="table-footer"><span>Источник данных: <strong>PostgreSQL</strong></span><span>API: <strong>/api/warehouses</strong></span></div>
+
+        <div className="table-footer">
+          <span>
+            Источник данных: <strong>PostgreSQL</strong>
+          </span>
+
+          <span>
+            API: <strong>/api/warehouses</strong>
+          </span>
+        </div>
       </section>
 
       {modalOpen && (
-        <div className="modal-overlay" onMouseDown={(event) => { if (event.target === event.currentTarget) close(); }}>
-          <section className="department-modal" role="dialog" aria-modal="true" aria-labelledby="warehouse-modal-title">
-            <div className="modal-heading"><div><div className="eyebrow">СКЛАДСКАЯ ИНФРАСТРУКТУРА</div><h2 id="warehouse-modal-title">{editing ? 'Редактирование склада' : 'Новый склад'}</h2><p>Укажите название и местоположение склада.</p></div><button className="modal-close" type="button" onClick={close} disabled={saving} aria-label="Закрыть">×</button></div>
+        <div
+          className="modal-overlay"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              close();
+            }
+          }}
+        >
+          <section
+            className="department-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="warehouse-modal-title"
+          >
+            <div className="modal-heading">
+              <div>
+                <div className="eyebrow">
+                  СКЛАДСКАЯ ИНФРАСТРУКТУРА
+                </div>
+
+                <h2 id="warehouse-modal-title">
+                  {editing
+                    ? 'Редактирование склада'
+                    : 'Новый склад'}
+                </h2>
+
+                <p>
+                  Укажите название и местоположение склада.
+                </p>
+              </div>
+
+              <button
+                className="modal-close"
+                type="button"
+                onClick={close}
+                disabled={saving}
+                aria-label="Закрыть"
+              >
+                ×
+              </button>
+            </div>
+
             <form onSubmit={(event) => void save(event)}>
-              <div className="form-field"><label htmlFor="warehouse-name">Название склада <span>*</span></label><input id="warehouse-name" required minLength={2} maxLength={150} value={name} onChange={(event) => setName(event.target.value)} placeholder="Например, Основной склад" /></div>
-              <div className="form-field"><label htmlFor="warehouse-location">Местоположение</label><input id="warehouse-location" maxLength={300} value={location} onChange={(event) => setLocation(event.target.value)} placeholder="Например, корпус 1, помещение 205" /></div>
-              {error && <div className="modal-error">{error}</div>}
-              <div className="modal-actions"><button className="secondary-button" type="button" onClick={close} disabled={saving}>Отмена</button><button className="primary-button" type="submit" disabled={saving}>{saving ? 'Сохранение...' : editing ? 'Сохранить изменения' : 'Создать склад'}</button></div>
+              <div className="form-field">
+                <label htmlFor="warehouse-name">
+                  Название склада <span>*</span>
+                </label>
+
+                <input
+                  id="warehouse-name"
+                  required
+                  minLength={2}
+                  maxLength={150}
+                  value={name}
+                  onChange={(event) =>
+                    setName(event.target.value)
+                  }
+                  placeholder="Например, Основной склад"
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor="warehouse-location">
+                  Местоположение
+                </label>
+
+                <input
+                  id="warehouse-location"
+                  maxLength={300}
+                  value={location}
+                  onChange={(event) =>
+                    setLocation(event.target.value)
+                  }
+                  placeholder="Например, корпус 1, помещение 205"
+                />
+              </div>
+
+              {error && (
+                <div className="modal-error">{error}</div>
+              )}
+
+              <div className="modal-actions">
+                <button
+                  className="secondary-button"
+                  type="button"
+                  onClick={close}
+                  disabled={saving}
+                >
+                  Отмена
+                </button>
+
+                <button
+                  className="primary-button"
+                  type="submit"
+                  disabled={saving}
+                >
+                  {saving
+                    ? 'Сохранение...'
+                    : editing
+                      ? 'Сохранить изменения'
+                      : 'Создать склад'}
+                </button>
+              </div>
             </form>
           </section>
         </div>
@@ -367,53 +731,79 @@ function WarehousesSection() {
   );
 }
 
+// ============================================================
+// ГЛАВНЫЙ КОМПОНЕНТ
+// ============================================================
+
 function App() {
+  // ----------------------------------------------------------
+  // СОСТОЯНИЕ ДАННЫХ
+  // ----------------------------------------------------------
+
   const [departments, setDepartments] = useState<Department[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [equipment, setEquipment] = useState<Equipment[]>([]);
   const [materials, setMaterials] = useState<Material[]>([]);
+
+  // ----------------------------------------------------------
+  // ОБЩЕЕ СОСТОЯНИЕ
+  // ----------------------------------------------------------
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
 
-  const [activeSection, setActiveSection] = useState('departments');
+  const [activeSection, setActiveSection] = useState('overview');
+
   const [search, setSearch] = useState('');
   const [showInactive, setShowInactive] = useState(false);
-  const [equipmentStatusFilter, setEquipmentStatusFilter] = useState('');
+
+  const [equipmentStatusFilter, setEquipmentStatusFilter] =
+    useState('');
+
   const [equipmentDepartmentFilter, setEquipmentDepartmentFilter] =
     useState('');
+
+  // ----------------------------------------------------------
+  // СОСТОЯНИЕ МОДАЛЬНОГО ОКНА
+  // ----------------------------------------------------------
 
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const [editingDepartment, setEditingDepartment] =
     useState<Department | null>(null);
+
   const [departmentForm, setDepartmentForm] =
     useState<DepartmentForm>(emptyDepartmentForm);
 
   const [editingEmployee, setEditingEmployee] =
     useState<Employee | null>(null);
+
   const [employeeForm, setEmployeeForm] =
     useState<EmployeeForm>(emptyEmployeeForm);
 
   const [editingEquipment, setEditingEquipment] =
     useState<Equipment | null>(null);
+
   const [equipmentForm, setEquipmentForm] =
     useState<EquipmentForm>(emptyEquipmentForm);
 
   const [editingMaterial, setEditingMaterial] =
     useState<Material | null>(null);
+
   const [materialForm, setMaterialForm] =
     useState<MaterialForm>(emptyMaterialForm);
 
   const currentTitle =
-    menuItems.find((item) => item.section === activeSection)?.title ?? 'Обзор';
+    menuItems.find(
+      (item) => item.section === activeSection,
+    )?.title ?? 'Обзор';
 
-  // ============================================================
+  // ==========================================================
   // ЗАГРУЗКА ДАННЫХ
-  // ============================================================
+  // ==========================================================
 
   const loadDepartments = useCallback(async () => {
     const data = await departmentsApi.getAll();
@@ -436,21 +826,54 @@ function App() {
   }, []);
 
   const loadCurrentSection = useCallback(async () => {
+    const sectionsToLoad: Record<
+      string,
+      (() => Promise<void>)[]
+    > = {
+      overview: [
+        loadDepartments,
+        loadEmployees,
+        loadEquipment,
+        loadMaterials,
+      ],
+
+      departments: [loadDepartments],
+
+      employees: [
+        loadEmployees,
+        loadDepartments,
+      ],
+
+      equipment: [
+        loadEquipment,
+        loadDepartments,
+      ],
+
+      materials: [loadMaterials],
+    };
+
+    const loaders = sectionsToLoad[activeSection] ?? [];
+
+    if (loaders.length === 0) {
+      setLoading(false);
+      setError('');
+      return;
+    }
+
     setLoading(true);
     setError('');
 
     try {
-      if (activeSection === 'departments') {
-        await loadDepartments();
-      } else if (activeSection === 'employees') {
-        await Promise.all([loadEmployees(), loadDepartments()]);
-      } else if (activeSection === 'equipment') {
-        await Promise.all([loadEquipment(), loadDepartments()]);
-      } else if (activeSection === 'materials') {
-        await loadMaterials();
-      }
+      await Promise.all(
+        loaders.map((loader) => loader()),
+      );
     } catch (err) {
-      setError(getErrorMessage(err, 'Не удалось загрузить данные.'));
+      setError(
+        getErrorMessage(
+          err,
+          'Не удалось загрузить данные.',
+        ),
+      );
     } finally {
       setLoading(false);
     }
@@ -466,9 +889,9 @@ function App() {
     void loadCurrentSection();
   }, [loadCurrentSection]);
 
-  // ============================================================
+  // ==========================================================
   // ФИЛЬТРАЦИЯ
-  // ============================================================
+  // ==========================================================
 
   const filteredDepartments = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -476,9 +899,14 @@ function App() {
     return departments.filter((department) => {
       const matchesSearch =
         department.name.toLowerCase().includes(query) ||
-        (department.description ?? '').toLowerCase().includes(query);
+        (department.description ?? '')
+          .toLowerCase()
+          .includes(query);
 
-      return matchesSearch && (showInactive || department.isActive);
+      return (
+        matchesSearch &&
+        (showInactive || department.isActive)
+      );
     });
   }, [departments, search, showInactive]);
 
@@ -490,9 +918,14 @@ function App() {
         employee.fullName.toLowerCase().includes(query) ||
         employee.personnelNumber.toLowerCase().includes(query) ||
         employee.position.toLowerCase().includes(query) ||
-        (employee.department?.name ?? '').toLowerCase().includes(query);
+        (employee.department?.name ?? '')
+          .toLowerCase()
+          .includes(query);
 
-      return matchesSearch && (showInactive || employee.isActive);
+      return (
+        matchesSearch &&
+        (showInactive || employee.isActive)
+      );
     });
   }, [employees, search, showInactive]);
 
@@ -504,16 +937,21 @@ function App() {
         item.inventoryNumber.toLowerCase().includes(query) ||
         item.name.toLowerCase().includes(query) ||
         item.type.toLowerCase().includes(query) ||
-        (item.department?.name ?? '').toLowerCase().includes(query);
+        (item.department?.name ?? '')
+          .toLowerCase()
+          .includes(query);
 
       const matchesStatus =
-        !equipmentStatusFilter || item.status === equipmentStatusFilter;
+        !equipmentStatusFilter ||
+        item.status === equipmentStatusFilter;
 
       const matchesDepartment =
         !equipmentDepartmentFilter ||
         item.departmentId === equipmentDepartmentFilter;
 
-      const matchesArchived = showInactive || item.status !== 'DECOMMISSIONED';
+      const matchesArchived =
+        showInactive ||
+        item.status !== 'DECOMMISSIONED';
 
       return (
         matchesSearch &&
@@ -538,15 +976,20 @@ function App() {
         material.sku.toLowerCase().includes(query) ||
         material.name.toLowerCase().includes(query) ||
         material.unit.toLowerCase().includes(query) ||
-        (material.description ?? '').toLowerCase().includes(query);
+        (material.description ?? '')
+          .toLowerCase()
+          .includes(query);
 
-      return matchesSearch && (showInactive || material.isActive);
+      return (
+        matchesSearch &&
+        (showInactive || material.isActive)
+      );
     });
   }, [materials, search, showInactive]);
 
-  // ============================================================
+  // ==========================================================
   // СТАТИСТИКА
-  // ============================================================
+  // ==========================================================
 
   const activeDepartmentCount = departments.filter(
     (item) => item.isActive,
@@ -580,14 +1023,15 @@ function App() {
     (item) => !item.isActive,
   ).length;
 
-  // ============================================================
+  // ==========================================================
   // ОБЩИЕ ДЕЙСТВИЯ С МОДАЛЬНЫМ ОКНОМ
-  // ============================================================
+  // ==========================================================
 
   const closeModal = () => {
     if (saving) return;
 
     setModalOpen(false);
+
     setEditingDepartment(null);
     setEditingEmployee(null);
     setEditingEquipment(null);
@@ -601,9 +1045,9 @@ function App() {
     setActionError('');
   };
 
-  // ============================================================
+  // ==========================================================
   // ПОДРАЗДЕЛЕНИЯ
-  // ============================================================
+  // ==========================================================
 
   const openCreateDepartment = () => {
     setEditingDepartment(null);
@@ -614,28 +1058,36 @@ function App() {
 
   const openEditDepartment = (department: Department) => {
     setEditingDepartment(department);
+
     setDepartmentForm({
       name: department.name,
       description: department.description ?? '',
       isActive: department.isActive,
     });
+
     setActionError('');
     setModalOpen(true);
   };
 
-  const saveDepartment = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveDepartment = async (
+    event: FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
 
     const name = departmentForm.name.trim();
     const description = departmentForm.description.trim();
 
     if (name.length < 2 || name.length > 120) {
-      setActionError('Название должно содержать от 2 до 120 символов.');
+      setActionError(
+        'Название должно содержать от 2 до 120 символов.',
+      );
       return;
     }
 
     if (description.length > 1000) {
-      setActionError('Описание не должно превышать 1000 символов.');
+      setActionError(
+        'Описание не должно превышать 1000 символов.',
+      );
       return;
     }
 
@@ -651,8 +1103,14 @@ function App() {
       };
 
       if (editingDepartment) {
-        await departmentsApi.update(editingDepartment.id, payload);
-        setNotice('Изменения подразделения сохранены.');
+        await departmentsApi.update(
+          editingDepartment.id,
+          payload,
+        );
+
+        setNotice(
+          'Изменения подразделения сохранены.',
+        );
       } else {
         await departmentsApi.create(payload);
         setNotice('Подразделение успешно создано.');
@@ -661,18 +1119,26 @@ function App() {
       setModalOpen(false);
       setEditingDepartment(null);
       setDepartmentForm(emptyDepartmentForm);
+
       await loadDepartments();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось сохранить подразделение.'),
+        getErrorMessage(
+          err,
+          'Не удалось сохранить подразделение.',
+        ),
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const toggleDepartment = async (department: Department) => {
-    const action = department.isActive ? 'деактивировать' : 'активировать';
+  const toggleDepartment = async (
+    department: Department,
+  ) => {
+    const action = department.isActive
+      ? 'деактивировать'
+      : 'активировать';
 
     if (
       !window.confirm(
@@ -689,7 +1155,10 @@ function App() {
       if (department.isActive) {
         await departmentsApi.deactivate(department.id);
       } else {
-        await departmentsApi.update(department.id, { isActive: true });
+        await departmentsApi.update(
+          department.id,
+          { isActive: true },
+        );
       }
 
       setNotice(
@@ -701,27 +1170,34 @@ function App() {
       await loadDepartments();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось изменить статус подразделения.'),
+        getErrorMessage(
+          err,
+          'Не удалось изменить статус подразделения.',
+        ),
       );
     }
   };
 
-  // ============================================================
+  // ==========================================================
   // СОТРУДНИКИ
-  // ============================================================
+  // ==========================================================
 
   const openCreateEmployee = () => {
     setEditingEmployee(null);
+
     setEmployeeForm({
       ...emptyEmployeeForm,
-      departmentId: departments.find((item) => item.isActive)?.id ?? '',
+      departmentId:
+        departments.find((item) => item.isActive)?.id ?? '',
     });
+
     setActionError('');
     setModalOpen(true);
   };
 
   const openEditEmployee = (employee: Employee) => {
     setEditingEmployee(employee);
+
     setEmployeeForm({
       personnelNumber: employee.personnelNumber,
       fullName: employee.fullName,
@@ -729,14 +1205,19 @@ function App() {
       departmentId: employee.departmentId,
       isActive: employee.isActive,
     });
+
     setActionError('');
     setModalOpen(true);
   };
 
-  const saveEmployee = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveEmployee = async (
+    event: FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
 
-    const personnelNumber = employeeForm.personnelNumber.trim();
+    const personnelNumber =
+      employeeForm.personnelNumber.trim();
+
     const fullName = employeeForm.fullName.trim();
     const position = employeeForm.position.trim();
 
@@ -773,7 +1254,11 @@ function App() {
       };
 
       if (editingEmployee) {
-        await employeesApi.update(editingEmployee.id, payload);
+        await employeesApi.update(
+          editingEmployee.id,
+          payload,
+        );
+
         setNotice('Данные сотрудника обновлены.');
       } else {
         await employeesApi.create(payload);
@@ -787,7 +1272,10 @@ function App() {
       await loadEmployees();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось сохранить сотрудника.'),
+        getErrorMessage(
+          err,
+          'Не удалось сохранить сотрудника.',
+        ),
       );
     } finally {
       setSaving(false);
@@ -795,7 +1283,9 @@ function App() {
   };
 
   const toggleEmployee = async (employee: Employee) => {
-    const action = employee.isActive ? 'деактивировать' : 'восстановить';
+    const action = employee.isActive
+      ? 'деактивировать'
+      : 'восстановить';
 
     if (
       !window.confirm(
@@ -812,7 +1302,10 @@ function App() {
       if (employee.isActive) {
         await employeesApi.deactivate(employee.id);
       } else {
-        await employeesApi.update(employee.id, { isActive: true });
+        await employeesApi.update(
+          employee.id,
+          { isActive: true },
+        );
       }
 
       setNotice(
@@ -824,27 +1317,34 @@ function App() {
       await loadEmployees();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось изменить статус сотрудника.'),
+        getErrorMessage(
+          err,
+          'Не удалось изменить статус сотрудника.',
+        ),
       );
     }
   };
 
-  // ============================================================
+  // ==========================================================
   // ОБОРУДОВАНИЕ
-  // ============================================================
+  // ==========================================================
 
   const openCreateEquipment = () => {
     setEditingEquipment(null);
+
     setEquipmentForm({
       ...emptyEquipmentForm,
-      departmentId: departments.find((item) => item.isActive)?.id ?? '',
+      departmentId:
+        departments.find((item) => item.isActive)?.id ?? '',
     });
+
     setActionError('');
     setModalOpen(true);
   };
 
   const openEditEquipment = (item: Equipment) => {
     setEditingEquipment(item);
+
     setEquipmentForm({
       inventoryNumber: item.inventoryNumber,
       name: item.name,
@@ -855,14 +1355,19 @@ function App() {
         ? item.commissionedAt.slice(0, 10)
         : '',
     });
+
     setActionError('');
     setModalOpen(true);
   };
 
-  const saveEquipment = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveEquipment = async (
+    event: FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
 
-    const inventoryNumber = equipmentForm.inventoryNumber.trim();
+    const inventoryNumber =
+      equipmentForm.inventoryNumber.trim();
+
     const name = equipmentForm.name.trim();
     const type = equipmentForm.type.trim();
 
@@ -885,8 +1390,12 @@ function App() {
       return;
     }
 
-    if (editingEquipment?.status === 'DECOMMISSIONED') {
-      setActionError('Списанное оборудование нельзя редактировать.');
+    if (
+      editingEquipment?.status === 'DECOMMISSIONED'
+    ) {
+      setActionError(
+        'Списанное оборудование нельзя редактировать.',
+      );
       return;
     }
 
@@ -909,7 +1418,11 @@ function App() {
       };
 
       if (editingEquipment) {
-        await equipmentApi.update(editingEquipment.id, payload);
+        await equipmentApi.update(
+          editingEquipment.id,
+          payload,
+        );
+
         setNotice('Данные оборудования обновлены.');
       } else {
         await equipmentApi.create(payload);
@@ -923,14 +1436,19 @@ function App() {
       await loadEquipment();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось сохранить оборудование.'),
+        getErrorMessage(
+          err,
+          'Не удалось сохранить оборудование.',
+        ),
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const decommissionEquipment = async (item: Equipment) => {
+  const decommissionEquipment = async (
+    item: Equipment,
+  ) => {
     if (item.status === 'DECOMMISSIONED') {
       return;
     }
@@ -948,18 +1466,25 @@ function App() {
 
     try {
       await equipmentApi.deactivate(item.id);
-      setNotice(`Оборудование «${item.name}» списано.`);
+
+      setNotice(
+        `Оборудование «${item.name}» списано.`,
+      );
+
       await loadEquipment();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось списать оборудование.'),
+        getErrorMessage(
+          err,
+          'Не удалось списать оборудование.',
+        ),
       );
     }
   };
 
-  // ============================================================
+  // ==========================================================
   // МАТЕРИАЛЫ
-  // ============================================================
+  // ==========================================================
 
   const openCreateMaterial = () => {
     setEditingMaterial(null);
@@ -970,11 +1495,14 @@ function App() {
 
   const openEditMaterial = (material: Material) => {
     if (!material.isActive) {
-      setActionError('Архивный материал нельзя редактировать.');
+      setActionError(
+        'Архивный материал нельзя редактировать.',
+      );
       return;
     }
 
     setEditingMaterial(material);
+
     setMaterialForm({
       sku: material.sku,
       name: material.name,
@@ -982,37 +1510,51 @@ function App() {
       description: material.description ?? '',
       minimumStock: String(material.minimumStock ?? 0),
     });
+
     setActionError('');
     setModalOpen(true);
   };
 
-  const saveMaterial = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveMaterial = async (
+    event: FormEvent<HTMLFormElement>,
+  ) => {
     event.preventDefault();
 
     const sku = materialForm.sku.trim();
     const name = materialForm.name.trim();
     const unit = materialForm.unit.trim();
     const description = materialForm.description.trim();
-    const minimumStockText = materialForm.minimumStock.trim();
+
+    const minimumStockText =
+      materialForm.minimumStock.trim();
+
     const minimumStock = Number(minimumStockText);
 
     if (sku.length < 2 || sku.length > 50) {
-      setActionError('Артикул должен содержать от 2 до 50 символов.');
+      setActionError(
+        'Артикул должен содержать от 2 до 50 символов.',
+      );
       return;
     }
 
     if (name.length < 2 || name.length > 200) {
-      setActionError('Название должно содержать от 2 до 200 символов.');
+      setActionError(
+        'Название должно содержать от 2 до 200 символов.',
+      );
       return;
     }
 
     if (unit.length < 1 || unit.length > 30) {
-      setActionError('Единица измерения должна содержать от 1 до 30 символов.');
+      setActionError(
+        'Единица измерения должна содержать от 1 до 30 символов.',
+      );
       return;
     }
 
     if (description.length > 1000) {
-      setActionError('Описание не должно превышать 1000 символов.');
+      setActionError(
+        'Описание не должно превышать 1000 символов.',
+      );
       return;
     }
 
@@ -1029,7 +1571,9 @@ function App() {
     }
 
     if (editingMaterial && !editingMaterial.isActive) {
-      setActionError('Архивный материал нельзя редактировать.');
+      setActionError(
+        'Архивный материал нельзя редактировать.',
+      );
       return;
     }
 
@@ -1047,7 +1591,11 @@ function App() {
       };
 
       if (editingMaterial) {
-        await materialsApi.update(editingMaterial.id, payload);
+        await materialsApi.update(
+          editingMaterial.id,
+          payload,
+        );
+
         setNotice('Данные материала обновлены.');
       } else {
         await materialsApi.create(payload);
@@ -1061,17 +1609,20 @@ function App() {
       await loadMaterials();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось сохранить материал.'),
+        getErrorMessage(
+          err,
+          'Не удалось сохранить материал.',
+        ),
       );
     } finally {
       setSaving(false);
     }
   };
 
-  const archiveMaterial = async (material: Material) => {
-    if (!material.isActive) {
-      return;
-    }
+  const archiveMaterial = async (
+    material: Material,
+  ) => {
+    if (!material.isActive) return;
 
     if (
       !window.confirm(
@@ -1086,18 +1637,25 @@ function App() {
 
     try {
       await materialsApi.deactivate(material.id);
-      setNotice(`Материал «${material.name}» перемещён в архив.`);
+
+      setNotice(
+        `Материал «${material.name}» перемещён в архив.`,
+      );
+
       await loadMaterials();
     } catch (err) {
       setActionError(
-        getErrorMessage(err, 'Не удалось архивировать материал.'),
+        getErrorMessage(
+          err,
+          'Не удалось архивировать материал.',
+        ),
       );
     }
   };
 
-  // ============================================================
+  // ==========================================================
   // ОБЩИЕ ДЕЙСТВИЯ
-  // ============================================================
+  // ==========================================================
 
   const refresh = () => {
     setNotice('');
@@ -1107,10 +1665,13 @@ function App() {
 
   const changeSection = (section: string) => {
     setActiveSection(section);
+
     setSearch('');
     setShowInactive(false);
+
     setEquipmentStatusFilter('');
     setEquipmentDepartmentFilter('');
+
     setNotice('');
     setActionError('');
     setError('');
@@ -1123,35 +1684,274 @@ function App() {
     'materials',
   ].includes(activeSection);
 
-  // ============================================================
+  const isStandaloneSection = [
+    'overview',
+    'warehouses',
+    'products',
+    'orders',
+    'operations',
+    'quality',
+    'maintenance',
+  ].includes(activeSection);
+
+  // ==========================================================
+  // ОБЗОР
+  // ==========================================================
+
+  const renderOverview = () => (
+    <section className="overview-section">
+      <div className="page-heading">
+        <div>
+          <div className="eyebrow">
+            PRODUCTION MANAGEMENT SYSTEM
+          </div>
+
+          <h1>Обзор предприятия</h1>
+
+          <p className="page-description">
+            Основные показатели и состояние производственной системы.
+          </p>
+        </div>
+
+        <button
+          className="secondary-button"
+          type="button"
+          onClick={refresh}
+          disabled={loading}
+        >
+          ↻ Обновить
+        </button>
+      </div>
+
+      {notice && (
+        <div className="notice-message">
+          {notice}
+        </div>
+      )}
+
+      {error ? (
+        <div className="state-message error-state">
+          <h3>Не удалось загрузить данные</h3>
+          <p>{error}</p>
+
+          <button
+            className="secondary-button"
+            type="button"
+            onClick={refresh}
+          >
+            Повторить запрос
+          </button>
+        </div>
+      ) : loading ? (
+        <div className="state-message">
+          <div className="loader" />
+          <h3>Загрузка показателей</h3>
+          <p>Получаем данные предприятия...</p>
+        </div>
+      ) : (
+        <>
+          <section className="stats-grid">
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Подразделения</span>
+                <span className="stat-icon blue">▦</span>
+              </div>
+
+              <div className="stat-value">
+                {activeDepartmentCount}
+              </div>
+
+              <div className="stat-note">
+                Действующие подразделения
+              </div>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Сотрудники</span>
+                <span className="stat-icon green">♟</span>
+              </div>
+
+              <div className="stat-value">
+                {activeEmployeeCount}
+              </div>
+
+              <div className="stat-note">
+                Активный персонал
+              </div>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Оборудование</span>
+                <span className="stat-icon blue">⚙</span>
+              </div>
+
+              <div className="stat-value">
+                {equipment.length}
+              </div>
+
+              <div className="stat-note">
+                {availableEquipmentCount} доступно
+              </div>
+            </div>
+
+            <div className="stat-card">
+              <div className="stat-top">
+                <span>Материалы</span>
+                <span className="stat-icon gray">▧</span>
+              </div>
+
+              <div className="stat-value">
+                {activeMaterialCount}
+              </div>
+
+              <div className="stat-note">
+                Активные позиции
+              </div>
+            </div>
+          </section>
+
+          <section className="content-card">
+            <div className="card-heading">
+              <div>
+                <h2>Состояние оборудования</h2>
+
+                <p>
+                  Распределение оборудования по текущему статусу.
+                </p>
+              </div>
+            </div>
+
+            <div className="overview-status-list">
+              <div>
+                <span>Доступно</span>
+                <strong>{availableEquipmentCount}</strong>
+              </div>
+
+              <div>
+                <span>В эксплуатации</span>
+                <strong>{equipmentInUseCount}</strong>
+              </div>
+
+              <div>
+                <span>На обслуживании</span>
+                <strong>{equipmentMaintenanceCount}</strong>
+              </div>
+
+              <div>
+                <span>Списано</span>
+                <strong>{decommissionedEquipmentCount}</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="content-card">
+            <div className="card-heading">
+              <div>
+                <h2>Быстрый переход</h2>
+
+                <p>
+                  Перейдите к основным справочникам системы.
+                </p>
+              </div>
+            </div>
+
+            <div className="overview-shortcuts">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => changeSection('departments')}
+              >
+                Подразделения
+              </button>
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => changeSection('employees')}
+              >
+                Сотрудники
+              </button>
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => changeSection('equipment')}
+              >
+                Оборудование
+              </button>
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => changeSection('materials')}
+              >
+                Материалы
+              </button>
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => changeSection('warehouses')}
+              >
+                Склады
+              </button>
+
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => changeSection('products')}
+              >
+                Продукция
+              </button>
+            </div>
+          </section>
+        </>
+      )}
+    </section>
+  );
+
+  // ==========================================================
   // ИНТЕРФЕЙС
-  // ============================================================
+  // ==========================================================
 
   return (
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
           <div className="brand-mark">P</div>
+
           <div>
             <div className="brand-name">ProdMaster</div>
-            <div className="brand-caption">PRODUCTION SYSTEM</div>
+            <div className="brand-caption">
+              PRODUCTION SYSTEM
+            </div>
           </div>
         </div>
 
-        <div className="sidebar-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+        <div className="sidebar-label">
+          РАБОЧЕЕ ПРОСТРАНСТВО
+        </div>
 
         <nav className="navigation">
           {menuItems.map((item) => (
             <button
               key={item.section}
               className={`nav-item ${
-                activeSection === item.section ? 'active' : ''
+                activeSection === item.section
+                  ? 'active'
+                  : ''
               }`}
               onClick={() => changeSection(item.section)}
               type="button"
             >
-              <span className="nav-icon">{item.icon}</span>
+              <span className="nav-icon">
+                {item.icon}
+              </span>
+
               <span>{item.title}</span>
+
               {activeSection === item.section && (
                 <span className="nav-indicator" />
               )}
@@ -1162,12 +1962,21 @@ function App() {
         <div className="sidebar-bottom">
           <div className="system-status">
             <span className="status-dot" />
+
             <div>
-              <div className="status-title">Система запущена</div>
-              <div className="status-caption">ProdMaster API</div>
+              <div className="status-title">
+                Система запущена
+              </div>
+
+              <div className="status-caption">
+                ProdMaster API
+              </div>
             </div>
           </div>
-          <div className="sidebar-version">Production Management System</div>
+
+          <div className="sidebar-version">
+            Production Management System
+          </div>
         </div>
       </aside>
 
@@ -1175,7 +1984,11 @@ function App() {
         <header className="topbar">
           <div className="breadcrumbs">
             <span>Рабочее пространство</span>
-            <span className="breadcrumb-divider">/</span>
+
+            <span className="breadcrumb-divider">
+              /
+            </span>
+
             <strong>{currentTitle}</strong>
           </div>
 
@@ -1184,11 +1997,20 @@ function App() {
               <span className="status-dot" />
               Локальная среда
             </div>
+
             <div className="user-avatar">P</div>
           </div>
         </header>
 
         <div className="page-content">
+          {/* ОБЗОР */}
+
+          {activeSection === 'overview' && renderOverview()}
+
+          {/* ==================================================
+              ОСНОВНЫЕ СПРАВОЧНИКИ
+             ================================================== */}
+
           {isDataSection && (
             <>
               <div className="page-heading">
@@ -1202,7 +2024,9 @@ function App() {
                           ? 'УЧЁТ ПРОИЗВОДСТВЕННЫХ АКТИВОВ'
                           : 'УЧЁТ МАТЕРИАЛЬНЫХ РЕСУРСОВ'}
                   </div>
+
                   <h1>{currentTitle}</h1>
+
                   <p className="page-description">
                     {activeSection === 'departments'
                       ? 'Управление организационной структурой предприятия.'
@@ -1238,6 +2062,7 @@ function App() {
                     }
                   >
                     <span>+</span>{' '}
+
                     {activeSection === 'departments'
                       ? 'Добавить подразделение'
                       : activeSection === 'employees'
@@ -1253,6 +2078,7 @@ function App() {
                 <div className="notice-message">
                   <span>✓</span>
                   {notice}
+
                   <button
                     type="button"
                     onClick={() => setNotice('')}
@@ -1266,6 +2092,7 @@ function App() {
               {actionError && !modalOpen && (
                 <div className="alert-message">
                   <span>{actionError}</span>
+
                   <button
                     type="button"
                     onClick={() => setActionError('')}
@@ -1276,7 +2103,8 @@ function App() {
                 </div>
               )}
 
-              {/* Статистика подразделений и сотрудников */}
+              {/* СТАТИСТИКА ПОДРАЗДЕЛЕНИЙ И СОТРУДНИКОВ */}
+
               {(activeSection === 'departments' ||
                 activeSection === 'employees') && (
                 <section className="stats-grid">
@@ -1287,122 +2115,199 @@ function App() {
                           ? 'Всего подразделений'
                           : 'Всего сотрудников'}
                       </span>
+
                       <span className="stat-icon blue">
-                        {activeSection === 'departments' ? '▦' : '♟'}
+                        {activeSection === 'departments'
+                          ? '▦'
+                          : '♟'}
                       </span>
                     </div>
+
                     <div className="stat-value">
                       {activeSection === 'departments'
                         ? departments.length
                         : employees.length}
                     </div>
-                    <div className="stat-note">Записей в базе данных</div>
+
+                    <div className="stat-note">
+                      Записей в базе данных
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>Активные</span>
-                      <span className="stat-icon green">✓</span>
+                      <span className="stat-icon green">
+                        ✓
+                      </span>
                     </div>
+
                     <div className="stat-value">
                       {activeSection === 'departments'
                         ? activeDepartmentCount
                         : activeEmployeeCount}
                     </div>
-                    <div className="stat-note">Действующие записи</div>
+
+                    <div className="stat-note">
+                      Действующие записи
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>Неактивные</span>
-                      <span className="stat-icon gray">—</span>
+                      <span className="stat-icon gray">
+                        —
+                      </span>
                     </div>
+
                     <div className="stat-value">
                       {activeSection === 'departments'
-                        ? departments.length - activeDepartmentCount
-                        : employees.length - activeEmployeeCount}
+                        ? departments.length -
+                          activeDepartmentCount
+                        : employees.length -
+                          activeEmployeeCount}
                     </div>
-                    <div className="stat-note">Архивные записи</div>
+
+                    <div className="stat-note">
+                      Архивные записи
+                    </div>
                   </div>
                 </section>
               )}
 
-              {/* Статистика оборудования */}
+              {/* СТАТИСТИКА ОБОРУДОВАНИЯ */}
+
               {activeSection === 'equipment' && (
                 <section className="stats-grid">
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>Всего оборудования</span>
-                      <span className="stat-icon blue">⚙</span>
+                      <span className="stat-icon blue">
+                        ⚙
+                      </span>
                     </div>
-                    <div className="stat-value">{equipment.length}</div>
-                    <div className="stat-note">Записей в базе данных</div>
+
+                    <div className="stat-value">
+                      {equipment.length}
+                    </div>
+
+                    <div className="stat-note">
+                      Записей в базе данных
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>Доступно</span>
-                      <span className="stat-icon green">✓</span>
+                      <span className="stat-icon green">
+                        ✓
+                      </span>
                     </div>
+
                     <div className="stat-value">
                       {availableEquipmentCount}
                     </div>
-                    <div className="stat-note">Готово к использованию</div>
+
+                    <div className="stat-note">
+                      Готово к использованию
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>В эксплуатации</span>
-                      <span className="stat-icon blue">↗</span>
+                      <span className="stat-icon blue">
+                        ↗
+                      </span>
                     </div>
-                    <div className="stat-value">{equipmentInUseCount}</div>
-                    <div className="stat-note">Используется в производстве</div>
+
+                    <div className="stat-value">
+                      {equipmentInUseCount}
+                    </div>
+
+                    <div className="stat-note">
+                      Используется в производстве
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>На обслуживании</span>
-                      <span className="stat-icon gray">🔧</span>
+                      <span className="stat-icon gray">
+                        🔧
+                      </span>
                     </div>
+
                     <div className="stat-value">
                       {equipmentMaintenanceCount}
                     </div>
-                    <div className="stat-note">Требует обслуживания</div>
+
+                    <div className="stat-note">
+                      Требует обслуживания
+                    </div>
                   </div>
                 </section>
               )}
 
-              {/* Статистика материалов */}
+              {/* СТАТИСТИКА МАТЕРИАЛОВ */}
+
               {activeSection === 'materials' && (
                 <section className="stats-grid">
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>Всего материалов</span>
-                      <span className="stat-icon blue">▧</span>
+                      <span className="stat-icon blue">
+                        ▧
+                      </span>
                     </div>
-                    <div className="stat-value">{materials.length}</div>
-                    <div className="stat-note">Записей в базе данных</div>
+
+                    <div className="stat-value">
+                      {materials.length}
+                    </div>
+
+                    <div className="stat-note">
+                      Записей в базе данных
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>Активные</span>
-                      <span className="stat-icon green">✓</span>
+                      <span className="stat-icon green">
+                        ✓
+                      </span>
                     </div>
-                    <div className="stat-value">{activeMaterialCount}</div>
-                    <div className="stat-note">Действующие материалы</div>
+
+                    <div className="stat-value">
+                      {activeMaterialCount}
+                    </div>
+
+                    <div className="stat-note">
+                      Действующие материалы
+                    </div>
                   </div>
 
                   <div className="stat-card">
                     <div className="stat-top">
                       <span>В архиве</span>
-                      <span className="stat-icon gray">—</span>
+                      <span className="stat-icon gray">
+                        —
+                      </span>
                     </div>
-                    <div className="stat-value">{archivedMaterialCount}</div>
-                    <div className="stat-note">Архивные материалы</div>
+
+                    <div className="stat-value">
+                      {archivedMaterialCount}
+                    </div>
+
+                    <div className="stat-note">
+                      Архивные материалы
+                    </div>
                   </div>
                 </section>
               )}
+
+              {/* ТАБЛИЦА СПРАВОЧНИКА */}
 
               <section className="content-card">
                 <div className="card-heading">
@@ -1416,6 +2321,7 @@ function App() {
                             ? 'Реестр оборудования'
                             : 'Справочник материалов'}
                     </h2>
+
                     <p>
                       Данные загружаются непосредственно из базы данных.
                     </p>
@@ -1436,6 +2342,7 @@ function App() {
                 <div className="table-toolbar">
                   <div className="search-box">
                     <span>⌕</span>
+
                     <input
                       type="search"
                       placeholder={
@@ -1448,7 +2355,9 @@ function App() {
                               : 'Поиск по артикулу, названию или единице измерения...'
                       }
                       value={search}
-                      onChange={(event) => setSearch(event.target.value)}
+                      onChange={(event) =>
+                        setSearch(event.target.value)
+                      }
                     />
                   </div>
 
@@ -1458,12 +2367,20 @@ function App() {
                         className="toolbar-select"
                         value={equipmentDepartmentFilter}
                         onChange={(event) =>
-                          setEquipmentDepartmentFilter(event.target.value)
+                          setEquipmentDepartmentFilter(
+                            event.target.value,
+                          )
                         }
                       >
-                        <option value="">Все подразделения</option>
+                        <option value="">
+                          Все подразделения
+                        </option>
+
                         {departments.map((department) => (
-                          <option key={department.id} value={department.id}>
+                          <option
+                            key={department.id}
+                            value={department.id}
+                          >
                             {department.name}
                           </option>
                         ))}
@@ -1473,12 +2390,18 @@ function App() {
                         className="toolbar-select"
                         value={equipmentStatusFilter}
                         onChange={(event) =>
-                          setEquipmentStatusFilter(event.target.value)
+                          setEquipmentStatusFilter(
+                            event.target.value,
+                          )
                         }
                       >
                         <option value="">Все статусы</option>
+
                         {equipmentStatuses.map((status) => (
-                          <option key={status.value} value={status.value}>
+                          <option
+                            key={status.value}
+                            value={status.value}
+                          >
                             {status.label}
                           </option>
                         ))}
@@ -1489,7 +2412,9 @@ function App() {
                           type="checkbox"
                           checked={showInactive}
                           onChange={(event) =>
-                            setShowInactive(event.target.checked)
+                            setShowInactive(
+                              event.target.checked,
+                            )
                           }
                         />
                         Показывать списанное
@@ -1501,9 +2426,12 @@ function App() {
                         type="checkbox"
                         checked={showInactive}
                         onChange={(event) =>
-                          setShowInactive(event.target.checked)
+                          setShowInactive(
+                            event.target.checked,
+                          )
                         }
                       />
+
                       {activeSection === 'materials'
                         ? 'Показывать архивные'
                         : 'Показывать неактивные'}
@@ -1514,8 +2442,10 @@ function App() {
                 {error ? (
                   <div className="state-message error-state">
                     <div className="state-icon">!</div>
+
                     <h3>Не удалось загрузить данные</h3>
                     <p>{error}</p>
+
                     <button
                       className="secondary-button"
                       onClick={refresh}
@@ -1534,11 +2464,13 @@ function App() {
                   filteredDepartments.length === 0 ? (
                     <div className="state-message">
                       <div className="state-icon">▦</div>
+
                       <h3>
                         {departments.length === 0
                           ? 'Подразделений пока нет'
                           : 'Ничего не найдено'}
                       </h3>
+
                       <p>
                         Измените поисковый запрос или создайте новое подразделение.
                       </p>
@@ -1556,73 +2488,92 @@ function App() {
                             <th>ДЕЙСТВИЯ</th>
                           </tr>
                         </thead>
+
                         <tbody>
-                          {filteredDepartments.map((department) => (
-                            <tr key={department.id}>
-                              <td>
-                                <div className="department-name">
-                                  <span className="department-symbol">▦</span>
-                                  {department.name}
-                                </div>
-                              </td>
-                              <td className="description-cell">
-                                {department.description || '—'}
-                              </td>
-                              <td>
-                                {department.managerEmployeeId
-                                  ? 'Назначен'
-                                  : 'Не назначен'}
-                              </td>
-                              <td>
-                                <span
-                                  className={`status-badge ${
-                                    department.isActive
-                                      ? 'active-badge'
-                                      : 'inactive-badge'
-                                  }`}
-                                >
-                                  <span />
-                                  {department.isActive ? 'Активно' : 'Неактивно'}
-                                </span>
-                              </td>
-                              <td>
-                                <span
-                                  className="id-cell"
-                                  title={department.id}
-                                >
-                                  {department.id.slice(0, 8)}...
-                                </span>
-                              </td>
-                              <td>
-                                <div className="row-actions">
-                                  <button
-                                    className="table-action edit-action"
-                                    type="button"
-                                    onClick={() =>
-                                      openEditDepartment(department)
-                                    }
-                                  >
-                                    Изменить
-                                  </button>
-                                  <button
-                                    className={`table-action ${
+                          {filteredDepartments.map(
+                            (department) => (
+                              <tr key={department.id}>
+                                <td>
+                                  <div className="department-name">
+                                    <span className="department-symbol">
+                                      ▦
+                                    </span>
+
+                                    {department.name}
+                                  </div>
+                                </td>
+
+                                <td className="description-cell">
+                                  {department.description || '—'}
+                                </td>
+
+                                <td>
+                                  {department.managerEmployeeId
+                                    ? 'Назначен'
+                                    : 'Не назначен'}
+                                </td>
+
+                                <td>
+                                  <span
+                                    className={`status-badge ${
                                       department.isActive
-                                        ? 'deactivate-action'
-                                        : 'activate-action'
+                                        ? 'active-badge'
+                                        : 'inactive-badge'
                                     }`}
-                                    type="button"
-                                    onClick={() =>
-                                      void toggleDepartment(department)
-                                    }
                                   >
+                                    <span />
+
                                     {department.isActive
-                                      ? 'Отключить'
-                                      : 'Активировать'}
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
+                                      ? 'Активно'
+                                      : 'Неактивно'}
+                                  </span>
+                                </td>
+
+                                <td>
+                                  <span
+                                    className="id-cell"
+                                    title={department.id}
+                                  >
+                                    {department.id.slice(0, 8)}...
+                                  </span>
+                                </td>
+
+                                <td>
+                                  <div className="row-actions">
+                                    <button
+                                      className="table-action edit-action"
+                                      type="button"
+                                      onClick={() =>
+                                        openEditDepartment(
+                                          department,
+                                        )
+                                      }
+                                    >
+                                      Изменить
+                                    </button>
+
+                                    <button
+                                      className={`table-action ${
+                                        department.isActive
+                                          ? 'deactivate-action'
+                                          : 'activate-action'
+                                      }`}
+                                      type="button"
+                                      onClick={() =>
+                                        void toggleDepartment(
+                                          department,
+                                        )
+                                      }
+                                    >
+                                      {department.isActive
+                                        ? 'Отключить'
+                                        : 'Активировать'}
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            ),
+                          )}
                         </tbody>
                       </table>
                     </div>
@@ -1631,11 +2582,13 @@ function App() {
                   filteredEmployees.length === 0 ? (
                     <div className="state-message">
                       <div className="state-icon">♟</div>
+
                       <h3>
                         {employees.length === 0
                           ? 'Сотрудников пока нет'
                           : 'Ничего не найдено'}
                       </h3>
+
                       <p>
                         Измените поисковый запрос или добавьте нового сотрудника.
                       </p>
@@ -1653,22 +2606,33 @@ function App() {
                             <th>ДЕЙСТВИЯ</th>
                           </tr>
                         </thead>
+
                         <tbody>
                           {filteredEmployees.map((employee) => (
                             <tr key={employee.id}>
                               <td>
-                                <strong>{employee.personnelNumber}</strong>
+                                <strong>
+                                  {employee.personnelNumber}
+                                </strong>
                               </td>
+
                               <td>
                                 <div className="department-name">
-                                  <span className="department-symbol">♟</span>
+                                  <span className="department-symbol">
+                                    ♟
+                                  </span>
+
                                   {employee.fullName}
                                 </div>
                               </td>
+
                               <td>{employee.position}</td>
+
                               <td>
-                                {employee.department?.name ?? 'Не указано'}
+                                {employee.department?.name ??
+                                  'Не указано'}
                               </td>
+
                               <td>
                                 <span
                                   className={`status-badge ${
@@ -1678,18 +2642,25 @@ function App() {
                                   }`}
                                 >
                                   <span />
-                                  {employee.isActive ? 'Активен' : 'В архиве'}
+
+                                  {employee.isActive
+                                    ? 'Активен'
+                                    : 'В архиве'}
                                 </span>
                               </td>
+
                               <td>
                                 <div className="row-actions">
                                   <button
                                     className="table-action edit-action"
                                     type="button"
-                                    onClick={() => openEditEmployee(employee)}
+                                    onClick={() =>
+                                      openEditEmployee(employee)
+                                    }
                                   >
                                     Изменить
                                   </button>
+
                                   <button
                                     className={`table-action ${
                                       employee.isActive
@@ -1698,7 +2669,9 @@ function App() {
                                     }`}
                                     type="button"
                                     onClick={() =>
-                                      void toggleEmployee(employee)
+                                      void toggleEmployee(
+                                        employee,
+                                      )
                                     }
                                   >
                                     {employee.isActive
@@ -1717,11 +2690,13 @@ function App() {
                   filteredEquipment.length === 0 ? (
                     <div className="state-message">
                       <div className="state-icon">⚙</div>
+
                       <h3>
                         {equipment.length === 0
                           ? 'Оборудование пока не добавлено'
                           : 'Ничего не найдено'}
                       </h3>
+
                       <p>
                         Измените параметры поиска или добавьте оборудование в реестр.
                       </p>
@@ -1740,20 +2715,33 @@ function App() {
                             <th>ДЕЙСТВИЯ</th>
                           </tr>
                         </thead>
+
                         <tbody>
                           {filteredEquipment.map((item) => (
                             <tr key={item.id}>
                               <td>
-                                <strong>{item.inventoryNumber}</strong>
+                                <strong>
+                                  {item.inventoryNumber}
+                                </strong>
                               </td>
+
                               <td>
                                 <div className="department-name">
-                                  <span className="department-symbol">⚙</span>
+                                  <span className="department-symbol">
+                                    ⚙
+                                  </span>
+
                                   {item.name}
                                 </div>
                               </td>
+
                               <td>{item.type}</td>
-                              <td>{item.department?.name ?? 'Не указано'}</td>
+
+                              <td>
+                                {item.department?.name ??
+                                  'Не указано'}
+                              </td>
+
                               <td>
                                 <span
                                   className={`status-badge ${getEquipmentStatusClass(
@@ -1761,9 +2749,12 @@ function App() {
                                   )}`}
                                 >
                                   <span />
-                                  {getEquipmentStatusLabel(item.status)}
+                                  {getEquipmentStatusLabel(
+                                    item.status,
+                                  )}
                                 </span>
                               </td>
+
                               <td>
                                 {item.commissionedAt
                                   ? new Date(
@@ -1771,9 +2762,11 @@ function App() {
                                     ).toLocaleDateString('ru-RU')
                                   : '—'}
                               </td>
+
                               <td>
                                 <div className="row-actions">
-                                  {item.status !== 'DECOMMISSIONED' && (
+                                  {item.status !==
+                                    'DECOMMISSIONED' && (
                                     <>
                                       <button
                                         className="table-action edit-action"
@@ -1784,18 +2777,23 @@ function App() {
                                       >
                                         Изменить
                                       </button>
+
                                       <button
                                         className="table-action deactivate-action"
                                         type="button"
                                         onClick={() =>
-                                          void decommissionEquipment(item)
+                                          void decommissionEquipment(
+                                            item,
+                                          )
                                         }
                                       >
                                         Списать
                                       </button>
                                     </>
                                   )}
-                                  {item.status === 'DECOMMISSIONED' && (
+
+                                  {item.status ===
+                                    'DECOMMISSIONED' && (
                                     <span className="description-cell">
                                       Архив
                                     </span>
@@ -1811,11 +2809,13 @@ function App() {
                 ) : filteredMaterials.length === 0 ? (
                   <div className="state-message">
                     <div className="state-icon">▧</div>
+
                     <h3>
                       {materials.length === 0
                         ? 'Материалов пока нет'
                         : 'Ничего не найдено'}
                     </h3>
+
                     <p>
                       Измените поисковый запрос или добавьте новый материал в справочник.
                     </p>
@@ -1834,30 +2834,38 @@ function App() {
                           <th>ДЕЙСТВИЯ</th>
                         </tr>
                       </thead>
+
                       <tbody>
                         {filteredMaterials.map((material) => (
                           <tr key={material.id}>
                             <td>
                               <strong>{material.sku}</strong>
                             </td>
+
                             <td>
                               <div className="department-name">
-                                <span className="department-symbol">▧</span>
+                                <span className="department-symbol">
+                                  ▧
+                                </span>
+
                                 {material.name}
                               </div>
                             </td>
+
                             <td>{material.unit}</td>
+
                             <td>
-                              {Number(material.minimumStock).toLocaleString(
-                                'ru-RU',
-                                {
-                                  maximumFractionDigits: 3,
-                                },
-                              )}
+                              {Number(
+                                material.minimumStock,
+                              ).toLocaleString('ru-RU', {
+                                maximumFractionDigits: 3,
+                              })}
                             </td>
+
                             <td className="description-cell">
                               {material.description || '—'}
                             </td>
+
                             <td>
                               <span
                                 className={`status-badge ${
@@ -1867,9 +2875,13 @@ function App() {
                                 }`}
                               >
                                 <span />
-                                {material.isActive ? 'Активен' : 'В архиве'}
+
+                                {material.isActive
+                                  ? 'Активен'
+                                  : 'В архиве'}
                               </span>
                             </td>
+
                             <td>
                               <div className="row-actions">
                                 {material.isActive && (
@@ -1878,22 +2890,28 @@ function App() {
                                       className="table-action edit-action"
                                       type="button"
                                       onClick={() =>
-                                        openEditMaterial(material)
+                                        openEditMaterial(
+                                          material,
+                                        )
                                       }
                                     >
                                       Изменить
                                     </button>
+
                                     <button
                                       className="table-action deactivate-action"
                                       type="button"
                                       onClick={() =>
-                                        void archiveMaterial(material)
+                                        void archiveMaterial(
+                                          material,
+                                        )
                                       }
                                     >
                                       В архив
                                     </button>
                                   </>
                                 )}
+
                                 {!material.isActive && (
                                   <span className="description-cell">
                                     Архив
@@ -1912,6 +2930,7 @@ function App() {
                   <span>
                     Источник данных: <strong>PostgreSQL</strong>
                   </span>
+
                   <span>
                     API:{' '}
                     <strong>
@@ -1931,33 +2950,92 @@ function App() {
                 <div className="equipment-summary">
                   <span>
                     На обслуживании:{' '}
-                    <strong>{equipmentMaintenanceCount}</strong>
+                    <strong>
+                      {equipmentMaintenanceCount}
+                    </strong>
                   </span>
+
                   <span>
                     Списано:{' '}
-                    <strong>{decommissionedEquipmentCount}</strong>
+                    <strong>
+                      {decommissionedEquipmentCount}
+                    </strong>
                   </span>
                 </div>
               )}
             </>
           )}
 
-          {activeSection === 'warehouses' && <WarehousesSection />}
+          {/* ==================================================
+              СКЛАДЫ
+             ================================================== */}
 
-          {!isDataSection && activeSection !== 'warehouses' && (
+          {activeSection === 'warehouses' && (
+            <WarehousesSection />
+          )}
+
+          {/* ==================================================
+              ПРОДУКЦИЯ
+             ================================================== */}
+
+          {activeSection === 'products' && (
+            <ProductsSection />
+          )}
+
+          {/* ==================================================
+              ПРОИЗВОДСТВЕННЫЕ ЗАКАЗЫ
+             ================================================== */}
+
+          {activeSection === 'orders' && (
+            <ProductionOrdersSection />
+          )}
+
+          {/* ==================================================
+              ПРОИЗВОДСТВЕННЫЕ ОПЕРАЦИИ
+             ================================================== */}
+
+          {activeSection === 'operations' && (
+            <ProductionOperationsSection />
+          )}
+
+          {/* ==================================================
+              КОНТРОЛЬ КАЧЕСТВА
+             ================================================== */}
+
+          {activeSection === 'quality' && (
+            <QualitySection />
+          )}
+
+          {/* ==================================================
+              ОБСЛУЖИВАНИЕ
+             ================================================== */}
+
+          {activeSection === 'maintenance' && (
+            <MaintenanceSection />
+          )}
+
+          {/* ==================================================
+              НЕИЗВЕСТНЫЙ РАЗДЕЛ
+             ================================================== */}
+
+          {!isDataSection && !isStandaloneSection && (
             <section className="placeholder-card">
-              <div className="eyebrow">РАЗДЕЛ СИСТЕМЫ</div>
+              <div className="eyebrow">
+                РАЗДЕЛ СИСТЕМЫ
+              </div>
+
               <h1>{currentTitle}</h1>
+
               <p>
-                Этот раздел будет подключён на следующем этапе разработки
-                ProdMaster.
+                Неизвестный раздел системы.
               </p>
+
               <button
                 className="secondary-button"
                 type="button"
-                onClick={() => changeSection('departments')}
+                onClick={() => changeSection('overview')}
               >
-                Вернуться к подразделениям
+                Вернуться к обзору
               </button>
             </section>
           )}
@@ -1970,14 +3048,16 @@ function App() {
       </main>
 
       {/* ========================================================
-          МОДАЛЬНОЕ ОКНО
+          ОБЩЕЕ МОДАЛЬНОЕ ОКНО
          ======================================================== */}
 
       {modalOpen && (
         <div
           className="modal-overlay"
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget) closeModal();
+            if (event.target === event.currentTarget) {
+              closeModal();
+            }
           }}
         >
           <section
@@ -2046,6 +3126,7 @@ function App() {
                   <label htmlFor="department-name">
                     Название подразделения <span>*</span>
                   </label>
+
                   <input
                     id="department-name"
                     type="text"
@@ -2062,11 +3143,17 @@ function App() {
                     }
                     placeholder="Например, Производственный цех"
                   />
-                  <div className="field-hint">От 2 до 120 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 120 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
-                  <label htmlFor="department-description">Описание</label>
+                  <label htmlFor="department-description">
+                    Описание
+                  </label>
+
                   <textarea
                     id="department-description"
                     rows={4}
@@ -2080,6 +3167,7 @@ function App() {
                     }
                     placeholder="Краткое описание функций подразделения..."
                   />
+
                   <div className="field-hint">
                     {departmentForm.description.length} / 1000 символов
                   </div>
@@ -2096,11 +3184,14 @@ function App() {
                       }))
                     }
                   />
+
                   Подразделение активно
                 </label>
 
                 {actionError && (
-                  <div className="modal-error">{actionError}</div>
+                  <div className="modal-error">
+                    {actionError}
+                  </div>
                 )}
 
                 <div className="modal-actions">
@@ -2112,6 +3203,7 @@ function App() {
                   >
                     Отмена
                   </button>
+
                   <button
                     className="primary-button"
                     type="submit"
@@ -2127,11 +3219,13 @@ function App() {
               </form>
             ) : activeSection === 'employees' ? (
               /* ФОРМА СОТРУДНИКА */
+
               <form onSubmit={saveEmployee}>
                 <div className="form-field">
                   <label htmlFor="employee-number">
                     Табельный номер <span>*</span>
                   </label>
+
                   <input
                     id="employee-number"
                     type="text"
@@ -2148,13 +3242,17 @@ function App() {
                     }
                     placeholder="Например, EMP-003"
                   />
-                  <div className="field-hint">От 2 до 50 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 50 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="employee-name">
                     ФИО сотрудника <span>*</span>
                   </label>
+
                   <input
                     id="employee-name"
                     type="text"
@@ -2170,13 +3268,17 @@ function App() {
                     }
                     placeholder="Иванов Иван Иванович"
                   />
-                  <div className="field-hint">От 2 до 200 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 200 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="employee-position">
                     Должность <span>*</span>
                   </label>
+
                   <input
                     id="employee-position"
                     type="text"
@@ -2192,13 +3294,17 @@ function App() {
                     }
                     placeholder="Например, Оператор станка"
                   />
-                  <div className="field-hint">От 2 до 120 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 120 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="employee-department">
                     Подразделение <span>*</span>
                   </label>
+
                   <select
                     id="employee-department"
                     required
@@ -2210,20 +3316,30 @@ function App() {
                       }))
                     }
                   >
-                    <option value="">Выберите подразделение</option>
+                    <option value="">
+                      Выберите подразделение
+                    </option>
+
                     {departments
                       .filter(
                         (department) =>
                           department.isActive ||
-                          department.id === employeeForm.departmentId,
+                          department.id ===
+                            employeeForm.departmentId,
                       )
                       .map((department) => (
-                        <option key={department.id} value={department.id}>
+                        <option
+                          key={department.id}
+                          value={department.id}
+                        >
                           {department.name}
-                          {!department.isActive ? ' (неактивно)' : ''}
+                          {!department.isActive
+                            ? ' (неактивно)'
+                            : ''}
                         </option>
                       ))}
                   </select>
+
                   <div className="field-hint">
                     В списке отображаются действующие подразделения.
                   </div>
@@ -2240,11 +3356,14 @@ function App() {
                       }))
                     }
                   />
+
                   Сотрудник активен
                 </label>
 
                 {actionError && (
-                  <div className="modal-error">{actionError}</div>
+                  <div className="modal-error">
+                    {actionError}
+                  </div>
                 )}
 
                 <div className="modal-actions">
@@ -2256,6 +3375,7 @@ function App() {
                   >
                     Отмена
                   </button>
+
                   <button
                     className="primary-button"
                     type="submit"
@@ -2271,11 +3391,13 @@ function App() {
               </form>
             ) : activeSection === 'equipment' ? (
               /* ФОРМА ОБОРУДОВАНИЯ */
+
               <form onSubmit={saveEquipment}>
                 <div className="form-field">
                   <label htmlFor="equipment-inventory">
                     Инвентарный номер <span>*</span>
                   </label>
+
                   <input
                     id="equipment-inventory"
                     type="text"
@@ -2292,13 +3414,17 @@ function App() {
                     }
                     placeholder="Например, EQ-001"
                   />
-                  <div className="field-hint">От 2 до 50 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 50 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="equipment-name">
                     Наименование оборудования <span>*</span>
                   </label>
+
                   <input
                     id="equipment-name"
                     type="text"
@@ -2314,13 +3440,17 @@ function App() {
                     }
                     placeholder="Например, Токарный станок"
                   />
-                  <div className="field-hint">От 2 до 200 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 200 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="equipment-type">
                     Тип оборудования <span>*</span>
                   </label>
+
                   <input
                     id="equipment-type"
                     type="text"
@@ -2336,13 +3466,17 @@ function App() {
                     }
                     placeholder="Например, Металлорежущее оборудование"
                   />
-                  <div className="field-hint">От 2 до 120 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 120 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="equipment-department">
                     Подразделение <span>*</span>
                   </label>
+
                   <select
                     id="equipment-department"
                     required
@@ -2354,24 +3488,36 @@ function App() {
                       }))
                     }
                   >
-                    <option value="">Выберите подразделение</option>
+                    <option value="">
+                      Выберите подразделение
+                    </option>
+
                     {departments
                       .filter(
                         (department) =>
                           department.isActive ||
-                          department.id === equipmentForm.departmentId,
+                          department.id ===
+                            equipmentForm.departmentId,
                       )
                       .map((department) => (
-                        <option key={department.id} value={department.id}>
+                        <option
+                          key={department.id}
+                          value={department.id}
+                        >
                           {department.name}
-                          {!department.isActive ? ' (неактивно)' : ''}
+                          {!department.isActive
+                            ? ' (неактивно)'
+                            : ''}
                         </option>
                       ))}
                   </select>
                 </div>
 
                 <div className="form-field">
-                  <label htmlFor="equipment-status">Статус</label>
+                  <label htmlFor="equipment-status">
+                    Статус
+                  </label>
+
                   <select
                     id="equipment-status"
                     value={equipmentForm.status}
@@ -2383,13 +3529,20 @@ function App() {
                     }
                   >
                     {equipmentStatuses
-                      .filter((status) => status.value !== 'DECOMMISSIONED')
+                      .filter(
+                        (status) =>
+                          status.value !== 'DECOMMISSIONED',
+                      )
                       .map((status) => (
-                        <option key={status.value} value={status.value}>
+                        <option
+                          key={status.value}
+                          value={status.value}
+                        >
                           {status.label}
                         </option>
                       ))}
                   </select>
+
                   <div className="field-hint">
                     Для списания используется отдельное действие в реестре.
                   </div>
@@ -2399,6 +3552,7 @@ function App() {
                   <label htmlFor="equipment-date">
                     Дата ввода в эксплуатацию
                   </label>
+
                   <input
                     id="equipment-date"
                     type="date"
@@ -2410,13 +3564,16 @@ function App() {
                       }))
                     }
                   />
+
                   <div className="field-hint">
                     Поле необязательное. Оставьте пустым, если дата неизвестна.
                   </div>
                 </div>
 
                 {actionError && (
-                  <div className="modal-error">{actionError}</div>
+                  <div className="modal-error">
+                    {actionError}
+                  </div>
                 )}
 
                 <div className="modal-actions">
@@ -2428,6 +3585,7 @@ function App() {
                   >
                     Отмена
                   </button>
+
                   <button
                     className="primary-button"
                     type="submit"
@@ -2443,11 +3601,13 @@ function App() {
               </form>
             ) : (
               /* ФОРМА МАТЕРИАЛА */
+
               <form onSubmit={saveMaterial}>
                 <div className="form-field">
                   <label htmlFor="material-sku">
                     Артикул материала <span>*</span>
                   </label>
+
                   <input
                     id="material-sku"
                     type="text"
@@ -2464,13 +3624,17 @@ function App() {
                     }
                     placeholder="Например, MAT-001"
                   />
-                  <div className="field-hint">От 2 до 50 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 50 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="material-name">
                     Наименование материала <span>*</span>
                   </label>
+
                   <input
                     id="material-name"
                     type="text"
@@ -2486,13 +3650,17 @@ function App() {
                     }
                     placeholder="Например, Стальной лист"
                   />
-                  <div className="field-hint">От 2 до 200 символов</div>
+
+                  <div className="field-hint">
+                    От 2 до 200 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="material-unit">
                     Единица измерения <span>*</span>
                   </label>
+
                   <input
                     id="material-unit"
                     type="text"
@@ -2508,13 +3676,17 @@ function App() {
                     }
                     placeholder="Например, кг, шт., м"
                   />
-                  <div className="field-hint">От 1 до 30 символов</div>
+
+                  <div className="field-hint">
+                    От 1 до 30 символов
+                  </div>
                 </div>
 
                 <div className="form-field">
                   <label htmlFor="material-minimum-stock">
                     Минимальный остаток <span>*</span>
                   </label>
+
                   <input
                     id="material-minimum-stock"
                     type="number"
@@ -2530,13 +3702,17 @@ function App() {
                     }
                     placeholder="0"
                   />
+
                   <div className="field-hint">
                     Неотрицательное число, до трёх знаков после запятой.
                   </div>
                 </div>
 
                 <div className="form-field">
-                  <label htmlFor="material-description">Описание</label>
+                  <label htmlFor="material-description">
+                    Описание
+                  </label>
+
                   <textarea
                     id="material-description"
                     rows={4}
@@ -2550,13 +3726,16 @@ function App() {
                     }
                     placeholder="Дополнительные сведения о материале..."
                   />
+
                   <div className="field-hint">
                     {materialForm.description.length} / 1000 символов
                   </div>
                 </div>
 
                 {actionError && (
-                  <div className="modal-error">{actionError}</div>
+                  <div className="modal-error">
+                    {actionError}
+                  </div>
                 )}
 
                 <div className="modal-actions">
@@ -2568,6 +3747,7 @@ function App() {
                   >
                     Отмена
                   </button>
+
                   <button
                     className="primary-button"
                     type="submit"

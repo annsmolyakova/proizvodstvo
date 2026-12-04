@@ -1,3 +1,4 @@
+
 import {
   Body,
   Controller,
@@ -7,10 +8,11 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
+
 import { CreateMaintenanceDto } from './dto/create-maintenance.dto.js';
 import { MaintenanceService } from './maintenance.service.js';
 
-@Controller('api/maintenance')
+@Controller('maintenance')
 export class MaintenanceController {
   constructor(
     private readonly maintenanceService: MaintenanceService,

@@ -1,10 +1,6 @@
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:3000';
 
-// ============================================================
-// ПОДРАЗДЕЛЕНИЯ
-// ============================================================
-
 export interface Department {
   id: string;
   name: string;
@@ -20,10 +16,6 @@ export interface DepartmentPayload {
   description?: string | null;
   isActive?: boolean;
 }
-
-// ============================================================
-// СОТРУДНИКИ
-// ============================================================
 
 export interface Employee {
   id: string;
@@ -57,10 +49,6 @@ export interface EmployeeUpdatePayload {
   isActive?: boolean;
   userId?: string | null;
 }
-
-// ============================================================
-// ОБОРУДОВАНИЕ
-// ============================================================
 
 export type EquipmentStatus =
   | 'AVAILABLE'
@@ -103,10 +91,6 @@ export interface EquipmentUpdatePayload {
   commissionedAt?: string | null;
 }
 
-// ============================================================
-// МАТЕРИАЛЫ
-// ============================================================
-
 export interface Material {
   id: string;
   sku: string;
@@ -137,10 +121,6 @@ export interface MaterialUpdatePayload {
   isActive?: boolean;
 }
 
-// ============================================================
-// СКЛАДЫ
-// ============================================================
-
 export interface Warehouse {
   id: string;
   name: string;
@@ -164,19 +144,19 @@ export interface WarehouseUpdatePayload {
   location?: string | null;
 }
 
-// ============================================================
-// ПРОДУКЦИЯ
-// ============================================================
-
 export interface ProductOperation {
   id: string;
   productId: string;
   sequenceNumber: number;
   name: string;
   description: string | null;
-  durationMinutes: number;
+  plannedDurationMinutes: number | null;
   createdAt?: string;
   updatedAt?: string;
+  product?: Product;
+  _count?: {
+    productionOperations: number;
+  };
 }
 
 export interface Product {
@@ -184,6 +164,7 @@ export interface Product {
   sku: string;
   name: string;
   description: string | null;
+  category?: string | null;
   unit: string;
   isActive: boolean;
   operations?: ProductOperation[];
@@ -199,35 +180,32 @@ export interface ProductPayload {
   sku: string;
   name: string;
   description?: string | null;
+  category?: string | null;
   unit: string;
-  isActive?: boolean;
 }
 
 export interface ProductUpdatePayload {
   sku?: string;
   name?: string;
   description?: string | null;
+  category?: string | null;
   unit?: string;
-  isActive?: boolean;
 }
 
 export interface ProductOperationPayload {
+  productId: string;
   sequenceNumber: number;
   name: string;
   description?: string | null;
-  durationMinutes: number;
+  plannedDurationMinutes?: number | null;
 }
 
 export interface ProductOperationUpdatePayload {
   sequenceNumber?: number;
   name?: string;
   description?: string | null;
-  durationMinutes?: number;
+  plannedDurationMinutes?: number | null;
 }
-
-// ============================================================
-// ОБЩАЯ HTTP-ФУНКЦИЯ
-// ============================================================
 
 async function request<T>(
   path: string,
@@ -268,10 +246,6 @@ async function request<T>(
   return response.json() as Promise<T>;
 }
 
-// ============================================================
-// API ПОДРАЗДЕЛЕНИЙ
-// ============================================================
-
 export const departmentsApi = {
   getAll: () =>
     request<Department[]>('/api/departments'),
@@ -296,10 +270,6 @@ export const departmentsApi = {
       method: 'DELETE',
     }),
 };
-
-// ============================================================
-// API СОТРУДНИКОВ
-// ============================================================
 
 export const employeesApi = {
   getAll: (params?: {
@@ -346,15 +316,9 @@ export const employeesApi = {
   reactivate: (id: string) =>
     request<Employee>(`/api/employees/${id}`, {
       method: 'PUT',
-      body: JSON.stringify({
-        isActive: true,
-      }),
+      body: JSON.stringify({ isActive: true }),
     }),
 };
-
-// ============================================================
-// API ОБОРУДОВАНИЯ
-// ============================================================
 
 export const equipmentApi = {
   getAll: (params?: {
@@ -399,10 +363,6 @@ export const equipmentApi = {
     }),
 };
 
-// ============================================================
-// API МАТЕРИАЛОВ
-// ============================================================
-
 export const materialsApi = {
   getAll: () =>
     request<Material[]>('/api/materials'),
@@ -427,10 +387,6 @@ export const materialsApi = {
       method: 'DELETE',
     }),
 };
-
-// ============================================================
-// API СКЛАДОВ
-// ============================================================
 
 export const warehousesApi = {
   getAll: (params?: { isActive?: boolean }) => {
@@ -468,13 +424,27 @@ export const warehousesApi = {
     }),
 };
 
-// ============================================================
-// API ПРОДУКЦИИ
-// ============================================================
-
 export const productsApi = {
-  getAll: () =>
-    request<Product[]>('/api/products'),
+  getAll: (params?: {
+    isActive?: boolean;
+    search?: string;
+  }) => {
+    const searchParams = new URLSearchParams();
+
+    if (params?.isActive !== undefined) {
+      searchParams.set('isActive', String(params.isActive));
+    }
+
+    if (params?.search) {
+      searchParams.set('search', params.search);
+    }
+
+    const query = searchParams.toString();
+
+    return request<Product[]>(
+      `/api/products${query ? `?${query}` : ''}`,
+    );
+  },
 
   getById: (id: string) =>
     request<Product>(`/api/products/${id}`),
@@ -497,27 +467,20 @@ export const productsApi = {
     }),
 };
 
-// ============================================================
-// API ТЕХНОЛОГИЧЕСКИХ ОПЕРАЦИЙ ПРОДУКЦИИ
-// ============================================================
-
 export const productOperationsApi = {
   getAll: (productId: string) =>
     request<ProductOperation[]>(
-      `/api/product-operations/product/${productId}`,
+      `/api/product-operations?productId=${encodeURIComponent(productId)}`,
     ),
 
   getById: (id: string) =>
     request<ProductOperation>(`/api/product-operations/${id}`),
 
-  create: (productId: string, data: ProductOperationPayload) =>
-    request<ProductOperation>(
-      `/api/product-operations/product/${productId}`,
-      {
-        method: 'POST',
-        body: JSON.stringify(data),
-      },
-    ),
+  create: (data: ProductOperationPayload) =>
+    request<ProductOperation>('/api/product-operations', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    }),
 
   update: (id: string, data: ProductOperationUpdatePayload) =>
     request<ProductOperation>(`/api/product-operations/${id}`, {

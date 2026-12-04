@@ -12,7 +12,7 @@ import { ProductOperationsService } from './product-operations.service.js';
 import { CreateProductOperationDto } from './dto/create-product-operation.dto.js';
 import { UpdateProductOperationDto } from './dto/update-product-operation.dto.js';
 
-@Controller('api/product-operations')
+@Controller('product-operations')
 export class ProductOperationsController {
   constructor(
     private readonly productOperationsService: ProductOperationsService,
